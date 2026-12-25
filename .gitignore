@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.db
+*.db-journal
+uploads/
+coverage/
+*.tsbuildinfo
+.vercel

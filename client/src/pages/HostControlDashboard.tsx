@@ -1,0 +1,966 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { io, type Socket } from 'socket.io-client';
+import {
+  Ban,
+  BarChart3,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Eye,
+  Flag,
+  Lock,
+  Minus,
+  Music,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  Sliders,
+  Trophy,
+  Unlock,
+  UserCheck,
+  UserX,
+  Users,
+  Volume2,
+  VolumeX,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import type {
+  AnswerStatsDTO,
+  ClientToServerEvents,
+  GameStateSyncPayload,
+  ParticipantDTO,
+  ServerToClientEvents,
+} from '@quiz-platform/shared';
+import { API_BASE_URL, getAuthToken, resolveMediaUrl } from '../lib/api';
+import { soundEngine } from '../lib/sound';
+import { useSyncedTimer } from '../hooks/useSyncedTimer';
+import { ThemeSelector } from '../components/ThemeSelector';
+
+type HostSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+export function HostControlDashboard() {
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const navigate = useNavigate();
+  const socketRef = useRef<HostSocket | null>(null);
+
+  const [state, setState] = useState<GameStateSyncPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [customSec, setCustomSec] = useState('30');
+  const [selectedParticipant, setSelectedParticipant] = useState<ParticipantDTO | null>(null);
+  const [mobileTab, setMobileTab] = useState<'controls' | 'stage' | 'players'>('stage');
+  const [isConnected, setIsConnected] = useState(true);
+
+  const { seconds, progress } = useSyncedTimer(state?.timer);
+
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token || !sessionId) {
+      navigate('/auth');
+      return;
+    }
+
+    const socket: HostSocket = io(API_BASE_URL || undefined, {
+      auth: { token },
+      transports: ['websocket', 'polling'],
+    });
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setIsConnected(true);
+      socket.emit('host:join', { sessionId }, (ack) => {
+        if (ack.ok && ack.data) {
+          setState(ack.data);
+          setError(null);
+        } else {
+          setError(ack.error || 'Failed to connect as Host');
+        }
+      });
+    });
+
+    socket.on('disconnect', () => {
+      setIsConnected(false);
+    });
+
+    socket.on('game:state_sync', (nextState) => {
+      setState(nextState);
+    });
+
+    socket.on('timer:sync', (timer) => {
+      setState((prev) => (prev ? { ...prev, timer } : prev));
+    });
+
+    socket.on('host:participants_update', (participants) => {
+      setState((prev) => (prev ? { ...prev, participants } : prev));
+    });
+
+    socket.on('host:answer_stats', (answerStats: AnswerStatsDTO) => {
+      setState((prev) => (prev ? { ...prev, answerStats } : prev));
+    });
+
+    socket.on('audio:state', (audio) => {
+      setState((prev) =>
+        prev ? { ...prev, settings: { ...prev.settings, ...audio } } : prev
+      );
+    });
+
+    return () => {
+      soundEngine.setLobbyMusic(false);
+      socket.disconnect();
+    };
+  }, [sessionId, navigate]);
+
+  useEffect(() => {
+    if (!state) return;
+    const shouldPlayMusic =
+      state.settings.musicEnabled &&
+      (state.phase === 'LOBBY' || state.phase === 'QUESTION_ACTIVE');
+    soundEngine.setLobbyMusic(shouldPlayMusic);
+  }, [state?.settings.musicEnabled, state?.phase]);
+
+  const emitHost = (fn: (s: HostSocket) => void) => {
+    if (socketRef.current) fn(socketRef.current);
+  };
+
+  const copyJoinLink = () => {
+    if (!state) return;
+    const url = `${window.location.origin}/join?pin=${state.gamePin}`;
+    navigator.clipboard.writeText(url);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  if (error) {
+    return (
+      <div className="theme-transition flex min-h-screen flex-col items-center justify-center bg-page p-6 text-ink">
+        <p className="text-danger-ink">{error}</p>
+        <button
+          onClick={() => navigate('/host')}
+          className="mt-4 rounded-xl bg-accent px-5 py-2.5 text-sm font-bold text-white"
+        >
+          Back to Host Studio
+        </button>
+      </div>
+    );
+  }
+
+  if (!state) {
+    return (
+      <div className="theme-transition flex min-h-screen items-center justify-center bg-page text-ink-muted">
+        Connecting to Host Command Center...
+      </div>
+    );
+  }
+
+  const participants = state.participants ?? [];
+  const pendingPlayers = participants.filter((p) => p.approvalStatus === 'PENDING');
+  const activePlayers = participants.filter((p) => p.approvalStatus === 'APPROVED' && !p.isBlocked);
+  const stats = state.answerStats;
+  const q = state.hostQuestion;
+
+  return (
+    <div className="theme-transition pb-safe min-h-dvh bg-page text-ink">
+      {/* Top Command Bar */}
+      <header className="theme-transition pt-safe sticky top-0 z-30 border-b border-line bg-header px-3 py-2.5 backdrop-blur sm:px-4 sm:py-3">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
+            <button
+              onClick={() => navigate('/host')}
+              className="min-h-[38px] shrink-0 rounded-xl border border-line-strong bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted hover:text-ink"
+            >
+              Exit
+            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h1 className="truncate text-sm font-extrabold text-ink sm:text-base">{state.quizTitle}</h1>
+                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-ink sm:px-2.5 sm:text-[11px]">
+                  {state.phase.replace('_', ' ')}
+                </span>
+                <span className="hidden rounded-full border border-line bg-surface-alt px-2.5 py-0.5 text-[11px] font-semibold text-ink-muted sm:inline-block">
+                  {state.settings.mode}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Game PIN & Copy Link */}
+          <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-accent-border bg-accent-soft px-3 py-1.5 sm:w-auto sm:justify-start sm:gap-3 sm:px-4">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-accent-ink uppercase sm:text-xs">PIN</span>
+              <span className="font-mono-pin text-lg font-extrabold tracking-widest text-ink sm:text-2xl">
+                {state.gamePin}
+              </span>
+            </div>
+            <button
+              onClick={copyJoinLink}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-white hover:bg-accent-hover"
+            >
+              {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedLink ? 'Copied!' : 'Copy Link'}
+            </button>
+          </div>
+
+          {/* Global Controls */}
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            <ThemeSelector variant="compact" />
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                onClick={() =>
+                  emitHost((s) =>
+                    s.emit('host:update_audio', { musicEnabled: !state.settings.musicEnabled })
+                  )
+                }
+                className={`rounded-xl border p-2.5 text-xs font-bold transition ${
+                  state.settings.musicEnabled
+                    ? 'border-accent-border bg-accent-soft text-accent-ink'
+                    : 'border-line bg-surface text-ink-subtle'
+                }`}
+                title="Toggle Music"
+                aria-label="Toggle Music"
+              >
+                <Music className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() =>
+                  emitHost((s) =>
+                    s.emit('host:update_audio', { sfxEnabled: !state.settings.sfxEnabled })
+                  )
+                }
+                className={`rounded-xl border p-2.5 text-xs font-bold transition ${
+                  state.settings.sfxEnabled
+                    ? 'border-accent-border bg-accent-soft text-accent-ink'
+                    : 'border-line bg-surface text-ink-subtle'
+                }`}
+                title="Toggle Sound Effects"
+                aria-label="Toggle Sound Effects"
+              >
+                {state.settings.sfxEnabled ? (
+                  <Volume2 className="h-4 w-4" />
+                ) : (
+                  <VolumeX className="h-4 w-4" />
+                )}
+              </button>
+              <button
+                onClick={() =>
+                  emitHost((s) =>
+                    s.emit('host:toggle_lobby_lock', { locked: !state.isLobbyLocked })
+                  )
+                }
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  state.isLobbyLocked
+                    ? 'border-warning-border bg-warning-bg text-warning-ink'
+                    : 'border-line-strong bg-surface text-ink-muted hover:text-ink'
+                }`}
+              >
+                {state.isLobbyLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{state.isLobbyLocked ? 'Lobby Locked' : 'Lock Lobby'}</span>
+              </button>
+              <button
+                onClick={() => {
+                  if (window.confirm('End this game session and show final standings?')) {
+                    emitHost((s) => s.emit('host:end_game'));
+                  }
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-danger-solid px-3.5 py-2 text-xs font-bold text-white hover:bg-danger-solid-hover"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                End
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile / Tablet Tab Switcher */}
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 lg:hidden">
+          {[
+            { id: 'stage', label: 'Live Stage' },
+            { id: 'controls', label: state.timer.enabled ? `Controls (${seconds}s)` : 'Controls' },
+            {
+              id: 'players',
+              label:
+                pendingPlayers.length > 0
+                  ? `Players (${activePlayers.length} +${pendingPlayers.length})`
+                  : `Players (${activePlayers.length})`,
+            },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setMobileTab(t.id as typeof mobileTab)}
+              className={`min-h-[40px] rounded-xl px-2 py-2 text-xs font-bold transition ${
+                mobileTab === t.id
+                  ? 'bg-accent text-white shadow-sm'
+                  : 'border border-line bg-surface text-ink-muted'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {!isConnected && (
+        <div className="flex items-center justify-center gap-2 border-b border-warning-border bg-warning-bg px-4 py-2 text-xs font-bold text-warning-ink">
+          <WifiOff className="h-3.5 w-3.5" />
+          Connection lost — reconnecting Host Command Center...
+        </div>
+      )}
+
+      {/* 3-Column Command Center (Tabbed on mobile/tablet, 3 columns on lg+) */}
+      <div className="mx-auto grid max-w-[1600px] gap-5 p-3 sm:p-4 lg:grid-cols-12">
+        {/* LEFT COLUMN: Game Flow Controls */}
+        <aside className={`space-y-4 lg:col-span-3 lg:block ${mobileTab === 'controls' ? 'block' : 'hidden'}`}>
+          <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
+            <h2 className="text-xs font-bold tracking-wider text-ink-muted uppercase">
+              Game Flow Controls
+            </h2>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {state.phase === 'LOBBY' ? (
+                <button
+                  onClick={() => emitHost((s) => s.emit('host:start_game'))}
+                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Start Game
+                </button>
+              ) : state.phase === 'PAUSED' ? (
+                <button
+                  onClick={() => emitHost((s) => s.emit('host:resume_game'))}
+                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Resume Game
+                </button>
+              ) : (
+                <button
+                  onClick={() => emitHost((s) => s.emit('host:pause_game'))}
+                  disabled={state.phase !== 'QUESTION_ACTIVE'}
+                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+                >
+                  <Pause className="h-4 w-4" />
+                  Pause Game
+                </button>
+              )}
+
+              <button
+                onClick={() => emitHost((s) => s.emit('host:prev_question', { rerun: false }))}
+                disabled={state.currentQuestionIndex === 0 || state.phase === 'LOBBY'}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+              >
+                <SkipBack className="h-3.5 w-3.5" />
+                Previous
+              </button>
+
+              <button
+                onClick={() => emitHost((s) => s.emit('host:next_question'))}
+                disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-accent py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-40"
+              >
+                Next
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                onClick={() => emitHost((s) => s.emit('host:restart_question'))}
+                disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Restart Q
+              </button>
+
+              <button
+                onClick={() => emitHost((s) => s.emit('host:skip_question'))}
+                disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+              >
+                Skip Q
+              </button>
+
+              <button
+                onClick={() => emitHost((s) => s.emit('host:reveal_answer'))}
+                disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-success-border bg-success-bg py-2.5 text-xs font-bold text-success-ink hover:opacity-90 disabled:opacity-40"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Reveal
+              </button>
+
+              <button
+                onClick={() => emitHost((s) => s.emit('host:show_leaderboard'))}
+                disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-warning-border bg-warning-bg py-2.5 text-xs font-bold text-warning-ink hover:opacity-90 disabled:opacity-40"
+              >
+                <Trophy className="h-3.5 w-3.5" />
+                Leaderboard
+              </button>
+            </div>
+          </div>
+
+          {/* Timer Controls Pod */}
+          <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-ink-muted uppercase">
+                <Clock className="h-3.5 w-3.5 text-accent-ink" />
+                Authoritative Timer
+              </h2>
+              <span className="font-mono-pin text-xl font-extrabold text-ink">
+                {state.timer.enabled ? `${seconds}s` : 'OFF'}
+              </span>
+            </div>
+
+            {state.timer.enabled && (
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-alt">
+                <div
+                  className="h-full bg-gradient-to-r from-violet-600 to-fuchsia-500 transition-all duration-100"
+                  style={{ width: `${progress * 100}%` }}
+                />
+              </div>
+            )}
+
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              {[5, 10, 15].map((sec) => (
+                <button
+                  key={sec}
+                  onClick={() => emitHost((s) => s.emit('host:timer_add', { seconds: sec }))}
+                  className="rounded-lg border border-success-border bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
+                >
+                  +{sec}s
+                </button>
+              ))}
+              <button
+                onClick={() => emitHost((s) => s.emit('host:timer_reduce', { seconds: 5 }))}
+                className="rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
+              >
+                -5s
+              </button>
+              <button
+                onClick={() =>
+                  emitHost((s) =>
+                    s.emit(state.timer.isPaused ? 'host:timer_resume' : 'host:timer_pause')
+                  )
+                }
+                className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
+              >
+                {state.timer.isPaused ? 'Resume' : 'Pause'}
+              </button>
+              <button
+                onClick={() => emitHost((s) => s.emit('host:timer_end_now'))}
+                className="rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-bold text-danger-ink hover:opacity-90"
+              >
+                End Now
+              </button>
+            </div>
+
+            <div className="mt-2.5 flex gap-1.5">
+              <input
+                type="number"
+                min={1}
+                max={600}
+                value={customSec}
+                onChange={(e) => setCustomSec(e.target.value)}
+                className="w-20 rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1.5 text-xs font-bold text-ink"
+              />
+              <button
+                onClick={() =>
+                  emitHost((s) => s.emit('host:timer_set', { seconds: Number(customSec) || 20 }))
+                }
+                className="flex-1 rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
+              >
+                Set Custom
+              </button>
+              <button
+                onClick={() => emitHost((s) => s.emit('host:timer_disable'))}
+                className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-ink-muted hover:text-ink"
+              >
+                Disable
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* CENTER STAGE: Live Question + Real-Time Answer Monitoring */}
+        <main className={`space-y-5 lg:col-span-5 lg:block ${mobileTab === 'stage' ? 'block' : 'hidden'}`}>
+          {state.phase === 'LOBBY' ? (
+            <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-8 text-center">
+              <p className="text-xs font-bold tracking-widest text-accent-ink uppercase">
+                Waiting Lobby
+              </p>
+              <h2 className="mt-2 text-3xl font-extrabold text-ink">
+                {activePlayers.length} {activePlayers.length === 1 ? 'Player' : 'Players'} Ready
+              </h2>
+              <p className="mt-2 text-sm text-ink-muted">
+                Share PIN <span className="font-mono-pin font-bold text-ink">{state.gamePin}</span>{' '}
+                or click Copy Link above. Press Start Game when ready!
+              </p>
+              {state.settings.mode === 'TEAM' && (
+                <div className="mt-6 grid grid-cols-2 gap-3">
+                  {state.teams.map((t) => (
+                    <div
+                      key={t.id}
+                      className="rounded-2xl border border-line bg-surface-alt p-3"
+                      style={{ borderTopWidth: 4, borderTopColor: t.color }}
+                    >
+                      <div className="font-bold text-ink">{t.name}</div>
+                      <div className="text-xs text-ink-muted">{t.memberCount} members</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : state.phase === 'LEADERBOARD' || state.phase === 'FINISHED' ? (
+            <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-6">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-xl font-extrabold text-ink">
+                  <Trophy className="h-6 w-6 text-amber-500" />
+                  {state.phase === 'FINISHED' ? 'Final Standings' : 'Current Leaderboard'}
+                </h2>
+                <span className="text-xs text-ink-muted">
+                  Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
+                </span>
+              </div>
+
+              {state.settings.mode === 'TEAM' && state.teamLeaderboard && (
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  {state.teamLeaderboard.map((t, i) => (
+                    <div
+                      key={t.id}
+                      className="flex items-center justify-between rounded-2xl border border-line bg-surface-alt p-4"
+                      style={{ borderLeftWidth: 6, borderLeftColor: t.color }}
+                    >
+                      <div>
+                        <div className="text-xs text-ink-muted">#{i + 1} Team</div>
+                        <div className="font-bold text-ink">{t.name}</div>
+                      </div>
+                      <div className="font-mono-pin text-lg font-extrabold text-warning-ink">
+                        {t.totalScore}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-4 space-y-2">
+                {(state.leaderboard ?? []).slice(0, 10).map((entry) => (
+                  <div
+                    key={entry.participantId}
+                    className="flex items-center justify-between rounded-2xl border border-line bg-surface-alt px-4 py-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono-pin w-6 text-sm font-bold text-ink-muted">
+                        #{entry.rank}
+                      </span>
+                      <span className="text-xl">{entry.avatar}</span>
+                      <span className="font-bold text-ink">{entry.nickname}</span>
+                    </div>
+                    <div className="font-mono-pin font-extrabold text-success-ink">
+                      {entry.score} pts
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            q && (
+              <>
+                <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-6">
+                  <div className="flex items-center justify-between text-xs font-bold text-accent-ink uppercase">
+                    <span>
+                      Question {state.currentQuestionIndex + 1} of {state.totalQuestions}
+                    </span>
+                    <span>
+                      {q.type.replace('_', ' ')} • {q.points} pts
+                    </span>
+                  </div>
+                  <h2 className="mt-3 text-xl font-extrabold text-ink">{q.title}</h2>
+                  {q.mediaUrl && q.mediaType === 'IMAGE' && (
+                    <img
+                      src={resolveMediaUrl(q.mediaUrl)}
+                      alt="Question"
+                      className="mt-4 max-h-48 rounded-2xl object-contain"
+                    />
+                  )}
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    {q.options.map((opt) => (
+                      <div
+                        key={opt.id}
+                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm font-bold ${
+                          opt.isCorrect
+                            ? 'border-success-border bg-success-bg text-success-ink'
+                            : 'border-line bg-surface-alt text-ink-muted'
+                        }`}
+                      >
+                        <span>{opt.text}</span>
+                        {opt.isCorrect && <CheckCircle2 className="h-4 w-4 text-success-ink" />}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Real-Time Answer Monitoring */}
+                {stats && (
+                  <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-6">
+                    <div className="flex items-center justify-between">
+                      <h3 className="flex items-center gap-2 text-sm font-bold text-ink uppercase">
+                        <BarChart3 className="h-4 w-4 text-accent-ink" />
+                        Live Answer Monitoring
+                      </h3>
+                      <span className="text-xs font-semibold text-ink-muted">
+                        {stats.answeredCount} / {stats.totalParticipants} answered
+                      </span>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+                      <div className="rounded-xl border border-line bg-surface-alt p-2.5">
+                        <div className="text-lg font-extrabold text-ink">{stats.answeredCount}</div>
+                        <div className="text-[11px] text-ink-muted">Answered</div>
+                      </div>
+                      <div className="rounded-xl border border-line bg-surface-alt p-2.5">
+                        <div className="text-lg font-extrabold text-ink-muted">
+                          {stats.unansweredCount}
+                        </div>
+                        <div className="text-[11px] text-ink-muted">Waiting</div>
+                      </div>
+                      <div className="rounded-xl border border-success-border bg-success-bg p-2.5">
+                        <div className="text-lg font-extrabold text-success-ink">
+                          {stats.correctCount}
+                        </div>
+                        <div className="text-[11px] text-success-ink">Correct</div>
+                      </div>
+                      <div className="rounded-xl border border-danger-border bg-danger-bg p-2.5">
+                        <div className="text-lg font-extrabold text-danger-ink">
+                          {stats.incorrectCount}
+                        </div>
+                        <div className="text-[11px] text-danger-ink">Incorrect</div>
+                      </div>
+                    </div>
+
+                    {/* Distribution Bars */}
+                    {stats.distribution.length > 0 && (
+                      <div className="mt-5 space-y-2.5">
+                        {stats.distribution.map((d) => (
+                          <div key={d.optionId}>
+                            <div className="mb-1 flex justify-between text-xs font-semibold">
+                              <span className="text-ink">
+                                {d.text} {d.isCorrect ? '✓' : ''}
+                              </span>
+                              <span className="text-ink-muted">
+                                {d.count} ({d.percentage}%)
+                              </span>
+                            </div>
+                            <div className="h-3 w-full overflow-hidden rounded-full bg-surface-alt">
+                              <div
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${d.percentage}%`,
+                                  backgroundColor: d.color,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Short Answer Live Responses + Host Override */}
+                    {stats.shortAnswers.length > 0 && (
+                      <div className="mt-4 space-y-2">
+                        <p className="text-xs font-bold text-ink-muted uppercase">
+                          Submitted Text Answers (Click to override)
+                        </p>
+                        {stats.shortAnswers.map((sa) => (
+                          <div
+                            key={sa.participantId}
+                            className="flex items-center justify-between rounded-xl border border-line bg-surface-alt px-3 py-2 text-xs"
+                          >
+                            <div>
+                              <span className="font-bold text-ink">{sa.nickname}: </span>
+                              <span className="text-ink-muted">{sa.textAnswer}</span>
+                            </div>
+                            <button
+                              onClick={() =>
+                                emitHost((s) =>
+                                  s.emit('host:override_answer', {
+                                    participantId: sa.participantId,
+                                    questionId: q.id,
+                                    isCorrect: !sa.isCorrect,
+                                  })
+                                )
+                              }
+                              className={`rounded-lg px-2.5 py-1 font-bold ${
+                                sa.isCorrect
+                                  ? 'bg-success-bg text-success-ink'
+                                  : 'bg-danger-bg text-danger-ink'
+                              }`}
+                            >
+                              {sa.isCorrect ? 'Correct' : 'Incorrect'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )
+          )}
+        </main>
+
+        {/* RIGHT COLUMN: Participant Management Panel */}
+        <aside className={`space-y-4 lg:col-span-4 lg:block ${mobileTab === 'players' ? 'block' : 'hidden'}`}>
+          {/* Pending Approvals */}
+          {pendingPlayers.length > 0 && (
+            <div className="rounded-2xl border border-warning-border bg-warning-bg p-4">
+              <h2 className="text-xs font-bold tracking-wider text-warning-ink uppercase">
+                Approval Queue ({pendingPlayers.length})
+              </h2>
+              <div className="mt-3 space-y-2">
+                {pendingPlayers.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between rounded-xl border border-line bg-surface px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2 text-sm font-bold text-ink">
+                      <span>{p.avatar}</span>
+                      <span>{p.nickname}</span>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() =>
+                          emitHost((s) =>
+                            s.emit('host:approve_participant', {
+                              participantId: p.id,
+                              approved: true,
+                            })
+                          )
+                        }
+                        className="rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
+                        title="Approve"
+                      >
+                        <UserCheck className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() =>
+                          emitHost((s) =>
+                            s.emit('host:approve_participant', {
+                              participantId: p.id,
+                              approved: false,
+                            })
+                          )
+                        }
+                        className="rounded-lg bg-danger-solid p-1.5 text-white hover:bg-danger-solid-hover"
+                        title="Reject"
+                      >
+                        <UserX className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Active Roster */}
+          <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-xs font-bold tracking-wider text-ink-muted uppercase">
+                <Users className="h-4 w-4 text-accent-ink" />
+                Participants ({activePlayers.length})
+              </h2>
+            </div>
+
+            <div className="mt-3 max-h-[540px] space-y-2 overflow-y-auto pr-1">
+              {activePlayers.length === 0 ? (
+                <p className="py-8 text-center text-xs text-ink-subtle">
+                  Waiting for players to join...
+                </p>
+              ) : (
+                activePlayers.map((p) => (
+                  <div
+                    key={p.id}
+                    onClick={() => setSelectedParticipant(p)}
+                    className={`flex cursor-pointer items-center justify-between rounded-xl border p-2.5 transition ${
+                      selectedParticipant?.id === p.id
+                        ? 'border-accent bg-accent-soft'
+                        : 'border-line bg-surface-alt hover:border-line-strong'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="font-mono-pin w-5 text-xs font-bold text-ink-subtle">
+                        #{p.rank || '-'}
+                      </span>
+                      <span className="text-lg">{p.avatar}</span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-ink">
+                            {p.nickname}
+                          </span>
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              p.connectionStatus === 'CONNECTED' ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                            }`}
+                            title={p.connectionStatus}
+                          />
+                          {p.isDisqualified && (
+                            <span className="rounded bg-danger-bg px-1.5 text-[10px] font-bold text-danger-ink">
+                              DQ
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-ink-muted">
+                          {p.hasAnsweredCurrent ? 'Submitted' : 'Thinking...'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-pin text-sm font-extrabold text-success-ink">
+                        {p.score}
+                      </span>
+                      <Sliders className="h-3.5 w-3.5 text-ink-subtle" />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Selected Participant Moderation & Score Drawer */}
+          {selectedParticipant && (
+            <div className="card-shadow rounded-2xl border border-accent-border bg-surface p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-bold text-ink">
+                  <span>{selectedParticipant.avatar}</span>
+                  <span>{selectedParticipant.nickname}</span>
+                </div>
+                <button
+                  onClick={() => setSelectedParticipant(null)}
+                  className="text-ink-muted hover:text-ink"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-4 gap-1.5">
+                <button
+                  onClick={() =>
+                    emitHost((s) =>
+                      s.emit('host:adjust_score', {
+                        participantId: selectedParticipant.id,
+                        delta: 100,
+                      })
+                    )
+                  }
+                  className="flex items-center justify-center gap-1 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
+                >
+                  <Plus className="h-3 w-3" /> 100
+                </button>
+                <button
+                  onClick={() =>
+                    emitHost((s) =>
+                      s.emit('host:adjust_score', {
+                        participantId: selectedParticipant.id,
+                        delta: 500,
+                      })
+                    )
+                  }
+                  className="flex items-center justify-center gap-1 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
+                >
+                  <Plus className="h-3 w-3" /> 500
+                </button>
+                <button
+                  onClick={() =>
+                    emitHost((s) =>
+                      s.emit('host:adjust_score', {
+                        participantId: selectedParticipant.id,
+                        delta: -100,
+                      })
+                    )
+                  }
+                  className="flex items-center justify-center gap-1 rounded-lg bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
+                >
+                  <Minus className="h-3 w-3" /> 100
+                </button>
+                <button
+                  onClick={() =>
+                    emitHost((s) =>
+                      s.emit('host:reset_score', { participantId: selectedParticipant.id })
+                    )
+                  }
+                  className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
+                >
+                  Reset
+                </button>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <button
+                  onClick={() =>
+                    emitHost((s) =>
+                      s.emit('host:mute_participant', {
+                        participantId: selectedParticipant.id,
+                        muted: !selectedParticipant.isMuted,
+                      })
+                    )
+                  }
+                  className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover"
+                >
+                  {selectedParticipant.isMuted ? 'Unmute Sounds' : 'Mute Sounds'}
+                </button>
+                <button
+                  onClick={() =>
+                    emitHost((s) =>
+                      s.emit('host:disqualify_participant', {
+                        participantId: selectedParticipant.id,
+                        disqualified: !selectedParticipant.isDisqualified,
+                      })
+                    )
+                  }
+                  className="rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-semibold text-warning-ink hover:opacity-90"
+                >
+                  {selectedParticipant.isDisqualified ? 'Requalify' : 'Disqualify'}
+                </button>
+                <button
+                  onClick={() => {
+                    emitHost((s) =>
+                      s.emit('host:remove_participant', {
+                        participantId: selectedParticipant.id,
+                        block: false,
+                      })
+                    );
+                    setSelectedParticipant(null);
+                  }}
+                  className="rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-semibold text-danger-ink hover:opacity-90"
+                >
+                  Remove
+                </button>
+                <button
+                  onClick={() => {
+                    emitHost((s) =>
+                      s.emit('host:remove_participant', {
+                        participantId: selectedParticipant.id,
+                        block: true,
+                      })
+                    );
+                    setSelectedParticipant(null);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-danger-solid py-1.5 text-xs font-bold text-white hover:bg-danger-solid-hover"
+                >
+                  <Ban className="h-3 w-3" />
+                  Block
+                </button>
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

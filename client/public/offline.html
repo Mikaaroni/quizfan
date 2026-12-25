@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Offline — QuizFun</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: #0b1120;
+        color: #f1f5f9;
+        padding: 24px;
+        text-align: center;
+      }
+      @media (prefers-color-scheme: light) {
+        body {
+          background: #f5f7fb;
+          color: #0f172a;
+        }
+      }
+      .card {
+        max-width: 400px;
+        padding: 32px 24px;
+        border-radius: 24px;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        background: rgba(124, 58, 237, 0.08);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.5rem;
+      }
+      p {
+        margin: 0 0 20px;
+        opacity: 0.8;
+        font-size: 0.95rem;
+        line-height: 1.5;
+      }
+      button {
+        border: 0;
+        border-radius: 12px;
+        padding: 12px 20px;
+        font-weight: 700;
+        font-size: 0.95rem;
+        background: #7c3aed;
+        color: #fff;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>You are offline</h1>
+      <p>
+        QuizFun requires an active internet connection for live multiplayer quizzes and real-time
+        scoring. Reconnect and try again.
+      </p>
+      <button onclick="window.location.reload()">Retry Connection</button>
+    </div>
+  </body>
+</html>

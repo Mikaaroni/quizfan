@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  passwordHash String
+  displayName  String
+  role         String        @default("HOST") // HOST | ADMIN
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  quizzes      Quiz[]
+  sessions     GameSession[]
+}
+
+model Quiz {
+  id            String        @id @default(uuid())
+  ownerId       String
+  owner         User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title         String
+  description   String        @default("")
+  category      String        @default("General Knowledge")
+  coverImageUrl String?
+  isPublished   Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  questions     Question[]
+  sessions      GameSession[]
+
+  @@index([ownerId])
+}
+
+model Question {
+  id              String              @id @default(uuid())
+  quizId          String
+  quiz            Quiz                @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  orderIndex      Int
+  type            String              // MCQ_SINGLE | MCQ_MULTI | TRUE_FALSE | SHORT_ANSWER | IMAGE | VIDEO
+  title           String
+  mediaUrl        String?
+  mediaType       String              @default("NONE") // NONE | IMAGE | VIDEO
+  timeLimitSec    Int?
+  points          Int                 @default(1000)
+  explanation     String?
+  acceptedAnswers String              @default("[]") // JSON string array
+  options         AnswerOption[]
+  answers         ParticipantAnswer[]
+
+  @@index([quizId])
+}
+
+model AnswerOption {
+  id         String   @id @default(uuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  orderIndex Int
+  text       String
+  color      String
+  isCorrect  Boolean  @default(false)
+
+  @@index([questionId])
+}
+
+model GameSession {
+  id                   String              @id @default(uuid())
+  gamePin              String              @unique
+  quizId               String
+  quiz                 Quiz                @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  hostId               String
+  host                 User                @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  status               String              @default("LOBBY") // LOBBY | ACTIVE | PAUSED | FINISHED | CANCELLED
+  currentQuestionIndex Int                 @default(0)
+  isLobbyLocked        Boolean             @default(false)
+  startedAt            DateTime?
+  endedAt              DateTime?
+  createdAt            DateTime            @default(now())
+  settings             GameSettings?
+  teams                Team[]
+  participants         Participant[]
+  answers              ParticipantAnswer[]
+  history              GameHistory?
+
+  @@index([hostId])
+  @@index([gamePin])
+}
+
+model GameSettings {
+  id                   String      @id @default(uuid())
+  sessionId            String      @unique
+  session              GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  mode                 String      @default("CLASSIC") // CLASSIC | TEAM | PRACTICE | HOST_CONTROLLED
+  maxParticipants      Int         @default(50)
+  defaultDurationSec   Int         @default(20)
+  defaultPoints        Int         @default(1000)
+  speedScoring         Boolean     @default(true)
+  randomizeQuestions   Boolean     @default(false)
+  randomizeOptions     Boolean     @default(false)
+  showLeaderboardEachQ Boolean     @default(true)
+  allowLateJoin        Boolean     @default(true)
+  requireApproval      Boolean     @default(false)
+  musicEnabled         Boolean     @default(true)
+  sfxEnabled           Boolean     @default(true)
+  showNicknames        Boolean     @default(true)
+  autoAdvance          Boolean     @default(false)
+  allowAnswerReview    Boolean     @default(true)
+  teamCount            Int         @default(2)
+}
+
+model Team {
+  id           String        @id @default(uuid())
+  sessionId    String
+  session      GameSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  name         String
+  color        String
+  totalScore   Int           @default(0)
+  participants Participant[]
+
+  @@index([sessionId])
+}
+
+model Participant {
+  id               String              @id @default(uuid())
+  sessionId        String
+  session          GameSession         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  teamId           String?
+  team             Team?               @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  nickname         String
+  avatar           String
+  reconnectToken   String              @unique
+  approvalStatus   String              @default("APPROVED") // PENDING | APPROVED | REJECTED
+  connectionStatus String              @default("CONNECTED") // CONNECTED | DISCONNECTED
+  isBlocked        Boolean             @default(false)
+  isMuted          Boolean             @default(false)
+  isDisqualified   Boolean             @default(false)
+  score            Int                 @default(0)
+  streak           Int                 @default(0)
+  joinedAt         DateTime            @default(now())
+  answers          ParticipantAnswer[]
+
+  @@index([sessionId])
+}
+
+model ParticipantAnswer {
+  id                String      @id @default(uuid())
+  sessionId         String
+  session           GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participantId     String
+  participant       Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  questionId        String
+  question          Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOptionIds String      @default("[]") // JSON string array
+  textAnswer        String?
+  isCorrect         Boolean     @default(false)
+  pointsAwarded     Int         @default(0)
+  responseTimeMs    Int         @default(0)
+  submittedAt       DateTime    @default(now())
+
+  @@unique([sessionId, participantId, questionId])
+  @@index([sessionId])
+}
+
+model GameHistory {
+  id                String      @id @default(uuid())
+  sessionId         String      @unique
+  session           GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  totalParticipants Int
+  totalQuestions    Int
+  averageAccuracy   Float
+  finalStandings    String      @default("[]") // JSON array
+  archivedAt        DateTime    @default(now())
+}
