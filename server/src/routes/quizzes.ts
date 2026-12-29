@@ -9,13 +9,14 @@ import {
 import { COLLECTIONS, getDb } from '../lib/firebase.js';
 import { mapQuestionToDTO, type StoredQuestion } from '../lib/mappers.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 
 export const quizzesRouter = Router();
 
 quizzesRouter.use(requireAuth);
 
 // List quizzes owned by the authenticated Host (or all if ADMIN)
-quizzesRouter.get('/', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.get('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const query =
     req.user!.role === 'ADMIN'
@@ -57,10 +58,10 @@ quizzesRouter.get('/', async (req: AuthenticatedRequest, res) => {
 
   quizzes.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   res.json({ quizzes });
-});
+}));
 
 // Get single quiz with full questions & options
-quizzesRouter.get('/:id', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const quizSnap = await quizRef.get();
@@ -88,10 +89,10 @@ quizzesRouter.get('/:id', async (req: AuthenticatedRequest, res) => {
       questions,
     },
   });
-});
+}));
 
 // Create quiz
-quizzesRouter.post('/', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.post('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const parsed = createQuizSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
@@ -115,10 +116,10 @@ quizzesRouter.post('/', async (req: AuthenticatedRequest, res) => {
 
   await db.collection(COLLECTIONS.quizzes).doc(id).set(quiz);
   res.status(201).json({ quiz });
-});
+}));
 
 // Update quiz metadata
-quizzesRouter.patch('/:id', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.patch('/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const existingSnap = await quizRef.get();
@@ -146,10 +147,10 @@ quizzesRouter.patch('/:id', async (req: AuthenticatedRequest, res) => {
   await quizRef.update(updateData);
 
   res.json({ quiz: { ...existing, ...updateData } });
-});
+}));
 
 // Delete quiz
-quizzesRouter.delete('/:id', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.delete('/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const existingSnap = await quizRef.get();
@@ -173,10 +174,10 @@ quizzesRouter.delete('/:id', async (req: AuthenticatedRequest, res) => {
   await batch.commit();
 
   res.json({ deleted: true });
-});
+}));
 
 // Add question to quiz
-quizzesRouter.post('/:id/questions', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.post('/:id/questions', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const quizSnap = await quizRef.get();
@@ -231,10 +232,10 @@ quizzesRouter.post('/:id/questions', async (req: AuthenticatedRequest, res) => {
   ]);
 
   res.status(201).json({ question: mapQuestionToDTO(created) });
-});
+}));
 
 // Update question (replaces options cleanly)
-quizzesRouter.patch('/:id/questions/:qId', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.patch('/:id/questions/:qId', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const quizSnap = await quizRef.get();
@@ -288,10 +289,10 @@ quizzesRouter.patch('/:id/questions/:qId', async (req: AuthenticatedRequest, res
 
   await Promise.all([qRef.set(updated), quizRef.update({ updatedAt: now })]);
   res.json({ question: mapQuestionToDTO(updated) });
-});
+}));
 
 // Duplicate question
-quizzesRouter.post('/:id/questions/:qId/duplicate', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.post('/:id/questions/:qId/duplicate', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const quizSnap = await quizRef.get();
@@ -336,10 +337,10 @@ quizzesRouter.post('/:id/questions/:qId/duplicate', async (req: AuthenticatedReq
   ]);
 
   res.status(201).json({ question: mapQuestionToDTO(duplicated) });
-});
+}));
 
 // Delete question & re-normalize orderIndex
-quizzesRouter.delete('/:id/questions/:qId', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.delete('/:id/questions/:qId', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const quizSnap = await quizRef.get();
@@ -375,10 +376,10 @@ quizzesRouter.delete('/:id/questions/:qId', async (req: AuthenticatedRequest, re
   await batch.commit();
 
   res.json({ deleted: true });
-});
+}));
 
 // Reorder questions
-quizzesRouter.put('/:id/questions/reorder', async (req: AuthenticatedRequest, res) => {
+quizzesRouter.put('/:id/questions/reorder', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const quizRef = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const quizSnap = await quizRef.get();
@@ -407,4 +408,4 @@ quizzesRouter.put('/:id/questions/reorder', async (req: AuthenticatedRequest, re
   await batch.commit();
 
   res.json({ reordered: true });
-});
+}));

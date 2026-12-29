@@ -2,12 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { COLLECTIONS, getDb } from '../lib/firebase.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 
 export const adminRouter = Router();
 
 adminRouter.use(requireAuth, requireRole('ADMIN'));
 
-adminRouter.get('/users', async (_req, res) => {
+adminRouter.get('/users', asyncHandler(async (_req, res) => {
   const db = getDb();
   const [usersSnap, quizzesSnap, sessionsSnap] = await Promise.all([
     db.collection(COLLECTIONS.users).get(),
@@ -46,14 +47,14 @@ adminRouter.get('/users', async (_req, res) => {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
   res.json({ users });
-});
+}));
 
 const updateUserSchema = z.object({
   role: z.enum(['HOST', 'ADMIN']).optional(),
   isActive: z.boolean().optional(),
 });
 
-adminRouter.patch('/users/:id', async (req, res) => {
+adminRouter.patch('/users/:id', asyncHandler(async (req, res) => {
   const parsed = updateUserSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed' });
@@ -91,9 +92,9 @@ adminRouter.patch('/users/:id', async (req, res) => {
       isActive: updated.isActive,
     },
   });
-});
+}));
 
-adminRouter.get('/quizzes', async (_req, res) => {
+adminRouter.get('/quizzes', asyncHandler(async (_req, res) => {
   const db = getDb();
   const [quizzesSnap, usersSnap, sessionsSnap] = await Promise.all([
     db.collection(COLLECTIONS.quizzes).get(),
@@ -135,9 +136,9 @@ adminRouter.get('/quizzes', async (_req, res) => {
 
   quizzes.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   res.json({ quizzes });
-});
+}));
 
-adminRouter.delete('/quizzes/:id', async (req, res) => {
+adminRouter.delete('/quizzes/:id', asyncHandler(async (req, res) => {
   const db = getDb();
   const ref = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
   const questionsSnap = await ref.collection(COLLECTIONS.questions).get();
@@ -150,9 +151,9 @@ adminRouter.delete('/quizzes/:id', async (req, res) => {
   await batch.commit();
 
   res.json({ deleted: true });
-});
+}));
 
-adminRouter.get('/sessions', async (_req, res) => {
+adminRouter.get('/sessions', asyncHandler(async (_req, res) => {
   const db = getDb();
   const [sessionsSnap, quizzesSnap, usersSnap] = await Promise.all([
     db.collection(COLLECTIONS.sessions).get(),
@@ -195,4 +196,4 @@ adminRouter.get('/sessions', async (_req, res) => {
   );
 
   res.json({ sessions });
-});
+}));

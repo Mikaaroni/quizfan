@@ -7,6 +7,7 @@ import {
 } from '@quiz-platform/shared';
 import { COLLECTIONS, getDb } from '../lib/firebase.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 
 export const sessionsRouter = Router();
 
@@ -25,11 +26,11 @@ async function generateUniquePin(): Promise<string> {
 }
 
 // Public endpoint: check PIN before joining
-sessionsRouter.get('/pin/:pin', async (req, res) => {
+sessionsRouter.get('/pin/:pin', asyncHandler(async (req, res) => {
   const db = getDb();
   const snap = await db
     .collection(COLLECTIONS.sessions)
-    .where('gamePin', '==', req.params.pin.trim())
+    .where('gamePin', '==', String(req.params.pin).trim())
     .limit(1)
     .get();
 
@@ -67,12 +68,12 @@ sessionsRouter.get('/pin/:pin', async (req, res) => {
       participantCount: participantsSnap.size,
     },
   });
-});
+}));
 
 sessionsRouter.use(requireAuth);
 
 // List host's sessions
-sessionsRouter.get('/', async (req: AuthenticatedRequest, res) => {
+sessionsRouter.get('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const query =
     req.user!.role === 'ADMIN'
@@ -112,10 +113,10 @@ sessionsRouter.get('/', async (req: AuthenticatedRequest, res) => {
   );
 
   res.json({ sessions });
-});
+}));
 
 // Create a new game session
-sessionsRouter.post('/', async (req: AuthenticatedRequest, res) => {
+sessionsRouter.post('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const parsed = createSessionSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
@@ -202,10 +203,10 @@ sessionsRouter.post('/', async (req: AuthenticatedRequest, res) => {
       quiz: { id: quiz.id, title: quiz.title },
     },
   });
-});
+}));
 
 // Get session details + history
-sessionsRouter.get('/:id', async (req: AuthenticatedRequest, res) => {
+sessionsRouter.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const sessionRef = db.collection(COLLECTIONS.sessions).doc(String(req.params.id));
   const sessionSnap = await sessionRef.get();
@@ -240,4 +241,4 @@ sessionsRouter.get('/:id', async (req: AuthenticatedRequest, res) => {
       participants,
     },
   });
-});
+}));

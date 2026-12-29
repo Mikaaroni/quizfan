@@ -5,10 +5,11 @@ import { loginSchema, registerSchema, type UserRole } from '@quiz-platform/share
 import { COLLECTIONS, getDb } from '../lib/firebase.js';
 import { signAuthToken } from '../lib/auth.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 
 export const authRouter = Router();
 
-authRouter.post('/register', async (req, res) => {
+authRouter.post('/register', asyncHandler(async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
@@ -61,9 +62,9 @@ authRouter.post('/register', async (req, res) => {
       role: 'HOST',
     },
   });
-});
+}));
 
-authRouter.post('/login', async (req, res) => {
+authRouter.post('/login', asyncHandler(async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
@@ -119,9 +120,9 @@ authRouter.post('/login', async (req, res) => {
       role: user.role,
     },
   });
-});
+}));
 
-authRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {
+authRouter.get('/me', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const doc = await db.collection(COLLECTIONS.users).doc(req.user!.userId).get();
   if (!doc.exists) {
@@ -139,4 +140,4 @@ authRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {
       createdAt: data.createdAt,
     },
   });
-});
+}));
