@@ -1,7 +1,8 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { loginSchema, registerSchema, type UserRole } from '@quiz-platform/shared';
-import { prisma } from '../lib/prisma.js';
+import { COLLECTIONS, getDb } from '../lib/firebase.js';
 import { signAuthToken } from '../lib/auth.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 
@@ -15,36 +16,49 @@ authRouter.post('/register', async (req, res) => {
   }
 
   const { email, password, displayName } = parsed.data;
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) {
+  const db = getDb();
+  const existingSnap = await db
+    .collection(COLLECTIONS.users)
+    .where('email', '==', email)
+    .limit(1)
+    .get();
+
+  if (!existingSnap.empty) {
     res.status(409).json({ error: 'Email already registered' });
     return;
   }
 
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
   const passwordHash = await bcrypt.hash(password, 10);
-  const user = await prisma.user.create({
-    data: {
-      email,
-      passwordHash,
-      displayName,
-      role: 'HOST',
-    },
-  });
+
+  const userDoc = {
+    id,
+    email,
+    passwordHash,
+    displayName,
+    role: 'HOST' as UserRole,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await db.collection(COLLECTIONS.users).doc(id).set(userDoc);
 
   const token = signAuthToken({
-    userId: user.id,
-    email: user.email,
-    role: user.role as UserRole,
-    displayName: user.displayName,
+    userId: id,
+    email,
+    role: 'HOST',
+    displayName,
   });
 
   res.status(201).json({
     token,
     user: {
-      id: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      role: user.role,
+      id,
+      email,
+      displayName,
+      role: 'HOST',
     },
   });
 });
@@ -57,8 +71,28 @@ authRouter.post('/login', async (req, res) => {
   }
 
   const { email, password } = parsed.data;
-  const user = await prisma.user.findUnique({ where: { email } });
-  if (!user || !user.isActive) {
+  const db = getDb();
+  const snap = await db
+    .collection(COLLECTIONS.users)
+    .where('email', '==', email)
+    .limit(1)
+    .get();
+
+  if (snap.empty) {
+    res.status(401).json({ error: 'Invalid credentials' });
+    return;
+  }
+
+  const user = snap.docs[0].data() as {
+    id: string;
+    email: string;
+    passwordHash: string;
+    displayName: string;
+    role: UserRole;
+    isActive: boolean;
+  };
+
+  if (!user.isActive) {
     res.status(401).json({ error: 'Invalid credentials' });
     return;
   }
@@ -72,7 +106,7 @@ authRouter.post('/login', async (req, res) => {
   const token = signAuthToken({
     userId: user.id,
     email: user.email,
-    role: user.role as UserRole,
+    role: user.role,
     displayName: user.displayName,
   });
 
@@ -88,13 +122,21 @@ authRouter.post('/login', async (req, res) => {
 });
 
 authRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const user = await prisma.user.findUnique({
-    where: { id: req.user!.userId },
-    select: { id: true, email: true, displayName: true, role: true, isActive: true, createdAt: true },
-  });
-  if (!user) {
+  const db = getDb();
+  const doc = await db.collection(COLLECTIONS.users).doc(req.user!.userId).get();
+  if (!doc.exists) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
-  res.json({ user });
+  const data = doc.data()!;
+  res.json({
+    user: {
+      id: data.id,
+      email: data.email,
+      displayName: data.displayName,
+      role: data.role,
+      isActive: data.isActive,
+      createdAt: data.createdAt,
+    },
+  });
 });

@@ -19,7 +19,7 @@ A private real-time multiplayer quiz platform for friends, university events, an
 
 - **Monorepo**: npm workspaces (`shared`, `server`, `client`)
 - **Frontend**: React 18, TypeScript, Vite, Tailwind CSS v4, Framer Motion, Lucide React, `@dnd-kit`, Socket.IO Client
-- **Backend**: Node.js, Express, Socket.IO, Prisma ORM, SQLite (configurable via `DATABASE_URL`), JWT (`jsonwebtoken`), `bcryptjs`, `multer`, `zod`
+- **Backend**: Node.js, Express, Socket.IO, Firebase Admin SDK (Cloud Firestore), JWT (`jsonwebtoken`), `bcryptjs`, `multer`, `zod`
 - **Testing**: Vitest & Supertest
 
 ---
@@ -47,11 +47,10 @@ cp client/.env.example client/.env
 
 See [Environment Variables](#environment-variables) below for details.
 
-### 3. Build Shared Types & Initialize Database
+### 3. Build Shared Types & Seed Firestore (Optional)
 
 ```bash
 npm run build --workspace=shared
-npm run db:migrate
 npm run db:seed
 ```
 
@@ -76,7 +75,9 @@ npm run dev
 
 | Variable | Description | Example |
 |---|---|---|
-| `DATABASE_URL` | Prisma database connection URL | `file:./dev.db` |
+| `FIREBASE_PROJECT_ID` | Firebase Project ID (for Cloud Firestore) | `quizfan-12345` |
+| `FIREBASE_CLIENT_EMAIL` | Firebase Service Account client email | `firebase-adminsdk-...@...iam.gserviceaccount.com` |
+| `FIREBASE_PRIVATE_KEY` | Firebase Service Account private key | `"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"` |
 | `JWT_SECRET` | Secret key for signing JWT auth tokens | `your-long-random-secret` |
 | `PORT` | Port for Express + Socket.IO server | `4000` |
 | `CLIENT_ORIGIN` | Allowed frontend origin(s) for CORS (comma-separated) | `http://localhost:5173` |
@@ -117,12 +118,11 @@ Instead, QuizFun uses a split deployment architecture:
    - Environment Variable: `VITE_API_URL=https://<your-backend-url>`
    - SPA rewrites route all paths to `/index.html`.
 2. **Backend on Render (or Railway / Fly.io)** (`render.yaml`):
-   - Persistent Node.js web service running Express + Socket.IO.
-   - Build Command: `npm install && npm run build --workspace=shared && npm run db:generate --workspace=server && npm run build --workspace=server`
-   - Start Command: `npm run db:migrate --workspace=server && npm run start --workspace=server`
+   - Persistent Node.js web service running Express + Socket.IO + Cloud Firestore.
+   - Build Command: `npm install --include=dev && npm run build --workspace=shared && npm run build --workspace=server`
+   - Start Command: `npm run start --workspace=server`
    - Health Check: `/api/health`
-   - Environment Variables: `JWT_SECRET`, `CLIENT_ORIGIN=https://<your-vercel-domain>`, `DATABASE_URL`.
-   - *Note*: For production persistence across restarts/redeploys on Render, attach a persistent disk for SQLite or switch Prisma's datasource provider to PostgreSQL.
+   - Environment Variables: `JWT_SECRET`, `CLIENT_ORIGIN=https://<your-vercel-domain>`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`.
 
 ---
 

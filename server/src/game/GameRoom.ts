@@ -19,7 +19,7 @@ import {
   type TeamDTO,
   type TimerStateDTO,
 } from '@quiz-platform/shared';
-import { prisma } from '../lib/prisma.js';
+import { COLLECTIONS, getDb } from '../lib/firebase.js';
 import { signParticipantToken } from '../lib/auth.js';
 
 export interface RoomParticipant {
@@ -145,8 +145,12 @@ export class GameRoom {
       if (p.socketId === socketId) {
         p.socketId = null;
         p.connectionStatus = 'DISCONNECTED';
-        prisma.participant
-          .update({ where: { id: p.id }, data: { connectionStatus: 'DISCONNECTED' } })
+        getDb()
+          .collection(COLLECTIONS.sessions)
+          .doc(this.sessionId)
+          .collection(COLLECTIONS.participants)
+          .doc(p.id)
+          .update({ connectionStatus: 'DISCONNECTED' })
           .catch(() => {});
         this.emitHostParticipants();
         break;
@@ -539,10 +543,10 @@ export class GameRoom {
 
     this.status = 'ACTIVE';
     this.currentQuestionIndex = 0;
-    await prisma.gameSession.update({
-      where: { id: this.sessionId },
-      data: { status: 'ACTIVE', startedAt: new Date(), currentQuestionIndex: 0 },
-    });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .update({ status: 'ACTIVE', startedAt: new Date().toISOString(), currentQuestionIndex: 0 });
 
     this.beginQuestion(0);
   }
@@ -560,8 +564,10 @@ export class GameRoom {
       p.lastDelta = 0;
     }
 
-    prisma.gameSession
-      .update({ where: { id: this.sessionId }, data: { currentQuestionIndex: index } })
+    getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .update({ currentQuestionIndex: index })
       .catch(() => {});
 
     this.phase = 'COUNTDOWN';
@@ -581,10 +587,10 @@ export class GameRoom {
     this.pauseTimer();
     this.phase = 'PAUSED';
     this.status = 'PAUSED';
-    await prisma.gameSession.update({
-      where: { id: this.sessionId },
-      data: { status: 'PAUSED' },
-    });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .update({ status: 'PAUSED' });
     this.broadcastState();
   }
 
@@ -593,10 +599,10 @@ export class GameRoom {
     this.phase = 'QUESTION_ACTIVE';
     this.status = 'ACTIVE';
     this.resumeTimer();
-    await prisma.gameSession.update({
-      where: { id: this.sessionId },
-      data: { status: 'ACTIVE' },
-    });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .update({ status: 'ACTIVE' });
     this.broadcastState();
   }
 
@@ -645,45 +651,57 @@ export class GameRoom {
   }
 
   private async rollbackQuestionScores(questionId: string) {
-    const prevAnswers = await prisma.participantAnswer.findMany({
-      where: { sessionId: this.sessionId, questionId },
-    });
-    for (const ans of prevAnswers) {
-      const p = this.participants.get(ans.participantId);
-      if (p && ans.pointsAwarded > 0) {
-        p.score = Math.max(0, p.score - ans.pointsAwarded);
-        await prisma.participant.update({
-          where: { id: p.id },
-          data: { score: p.score },
-        });
+    const db = getDb();
+    const sessionRef = db.collection(COLLECTIONS.sessions).doc(this.sessionId);
+    const prevAnswersSnap = await sessionRef
+      .collection(COLLECTIONS.answers)
+      .where('questionId', '==', questionId)
+      .get();
+
+    const batch = db.batch();
+    for (const ansDoc of prevAnswersSnap.docs) {
+      const ans = ansDoc.data();
+      const p = this.participants.get(ans.participantId as string);
+      if (p && (ans.pointsAwarded as number) > 0) {
+        p.score = Math.max(0, p.score - (ans.pointsAwarded as number));
+        batch.update(sessionRef.collection(COLLECTIONS.participants).doc(p.id), { score: p.score });
       }
+      batch.delete(ansDoc.ref);
     }
-    await prisma.participantAnswer.deleteMany({
-      where: { sessionId: this.sessionId, questionId },
-    });
+    await batch.commit();
     this.currentAnswers.clear();
   }
 
   private async loadAnswersForQuestion(questionId: string) {
     this.currentAnswers.clear();
-    const rows = await prisma.participantAnswer.findMany({
-      where: { sessionId: this.sessionId, questionId },
-    });
-    for (const r of rows) {
+    const db = getDb();
+    const snap = await db
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.answers)
+      .where('questionId', '==', questionId)
+      .get();
+
+    for (const d of snap.docs) {
+      const r = d.data();
       let selected: string[] = [];
-      try {
-        selected = JSON.parse(r.selectedOptionIds || '[]');
-      } catch {
-        selected = [];
+      if (Array.isArray(r.selectedOptionIds)) {
+        selected = r.selectedOptionIds;
+      } else if (typeof r.selectedOptionIds === 'string') {
+        try {
+          selected = JSON.parse(r.selectedOptionIds || '[]');
+        } catch {
+          selected = [];
+        }
       }
-      this.currentAnswers.set(r.participantId, {
-        participantId: r.participantId,
-        questionId: r.questionId,
+      this.currentAnswers.set(r.participantId as string, {
+        participantId: r.participantId as string,
+        questionId: r.questionId as string,
         selectedOptionIds: selected,
-        textAnswer: r.textAnswer,
-        isCorrect: r.isCorrect,
-        pointsAwarded: r.pointsAwarded,
-        responseTimeMs: r.responseTimeMs,
+        textAnswer: (r.textAnswer as string | null) ?? null,
+        isCorrect: Boolean(r.isCorrect),
+        pointsAwarded: (r.pointsAwarded as number) ?? 0,
+        responseTimeMs: (r.responseTimeMs as number) ?? 0,
       });
     }
   }
@@ -712,31 +730,23 @@ export class GameRoom {
     this.status = 'FINISHED';
 
     const leaderboard = this.getLeaderboard();
-    const allAnswers = await prisma.participantAnswer.findMany({
-      where: { sessionId: this.sessionId },
-    });
-    const correctTotal = allAnswers.filter((a) => a.isCorrect).length;
+    const db = getDb();
+    const sessionRef = db.collection(COLLECTIONS.sessions).doc(this.sessionId);
+    const allAnswersSnap = await sessionRef.collection(COLLECTIONS.answers).get();
+    const allAnswers = allAnswersSnap.docs.map((d) => d.data());
+    const correctTotal = allAnswers.filter((a) => Boolean(a.isCorrect)).length;
     const avgAccuracy = allAnswers.length > 0 ? Math.round((correctTotal / allAnswers.length) * 100) : 0;
 
-    await prisma.gameSession.update({
-      where: { id: this.sessionId },
-      data: { status: 'FINISHED', endedAt: new Date() },
-    });
-
-    await prisma.gameHistory.upsert({
-      where: { sessionId: this.sessionId },
-      update: {
+    const completedAt = new Date().toISOString();
+    await sessionRef.update({
+      status: 'FINISHED',
+      endedAt: completedAt,
+      history: {
         totalParticipants: leaderboard.length,
         totalQuestions: this.questions.length,
         averageAccuracy: avgAccuracy,
-        finalStandings: JSON.stringify(leaderboard),
-      },
-      create: {
-        sessionId: this.sessionId,
-        totalParticipants: leaderboard.length,
-        totalQuestions: this.questions.length,
-        averageAccuracy: avgAccuracy,
-        finalStandings: JSON.stringify(leaderboard),
+        finalStandings: leaderboard,
+        completedAt,
       },
     });
 
@@ -878,18 +888,32 @@ export class GameRoom {
 
     const approvalStatus: ApprovalStatus = this.settings.requireApproval ? 'PENDING' : 'APPROVED';
     const reconnectToken = crypto.randomUUID();
+    const participantId = crypto.randomUUID();
+    const joinedAt = new Date().toISOString();
 
-    const created = await prisma.participant.create({
-      data: {
-        sessionId: this.sessionId,
-        teamId: assignedTeamId,
-        nickname: params.nickname.trim(),
-        avatar: params.avatar,
-        reconnectToken,
-        approvalStatus,
-        connectionStatus: 'CONNECTED',
-      },
-    });
+    const created = {
+      id: participantId,
+      sessionId: this.sessionId,
+      teamId: assignedTeamId,
+      nickname: params.nickname.trim(),
+      avatar: params.avatar,
+      reconnectToken,
+      approvalStatus,
+      connectionStatus: 'CONNECTED' as ConnectionStatus,
+      isBlocked: false,
+      isMuted: false,
+      isDisqualified: false,
+      score: 0,
+      streak: 0,
+      joinedAt,
+    };
+
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(participantId)
+      .set(created);
 
     const participant: RoomParticipant = {
       id: created.id,
@@ -909,7 +933,7 @@ export class GameRoom {
       hasAnsweredCurrent: false,
       lastAnswerCorrect: null,
       lastPointsAwarded: 0,
-      joinedAt: created.joinedAt.toISOString(),
+      joinedAt,
       socketId: params.socketId,
     };
 
@@ -931,20 +955,22 @@ export class GameRoom {
 
     p.socketId = socketId;
     p.connectionStatus = 'CONNECTED';
-    await prisma.participant.update({
-      where: { id: p.id },
-      data: { connectionStatus: 'CONNECTED' },
-    });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(p.id)
+      .update({ connectionStatus: 'CONNECTED' });
     this.emitHostParticipants();
     return p;
   }
 
   public async toggleLobbyLock(locked: boolean) {
     this.isLobbyLocked = locked;
-    await prisma.gameSession.update({
-      where: { id: this.sessionId },
-      data: { isLobbyLocked: locked },
-    });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .update({ isLobbyLocked: locked });
     this.broadcastState();
   }
 
@@ -953,10 +979,12 @@ export class GameRoom {
     if (!p) return;
 
     p.approvalStatus = approved ? 'APPROVED' : 'REJECTED';
-    await prisma.participant.update({
-      where: { id: p.id },
-      data: { approvalStatus: p.approvalStatus },
-    });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(p.id)
+      .update({ approvalStatus: p.approvalStatus });
 
     if (p.socketId) {
       const sock = this.io.sockets.sockets.get(p.socketId);
@@ -989,17 +1017,20 @@ export class GameRoom {
       sock?.leave(this.waitingRoom);
     }
 
+    const participantRef = getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(participantId);
+
     if (block) {
       p.isBlocked = true;
       p.connectionStatus = 'DISCONNECTED';
       p.socketId = null;
-      await prisma.participant.update({
-        where: { id: p.id },
-        data: { isBlocked: true, connectionStatus: 'DISCONNECTED' },
-      });
+      await participantRef.update({ isBlocked: true, connectionStatus: 'DISCONNECTED' });
     } else {
       this.participants.delete(participantId);
-      await prisma.participant.delete({ where: { id: participantId } }).catch(() => {});
+      await participantRef.delete().catch(() => {});
     }
 
     this.emitHostParticipants();
@@ -1009,7 +1040,12 @@ export class GameRoom {
     const p = this.participants.get(participantId);
     if (!p) return;
     p.isMuted = muted;
-    await prisma.participant.update({ where: { id: p.id }, data: { isMuted: muted } });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(p.id)
+      .update({ isMuted: muted });
     this.broadcastState();
   }
 
@@ -1017,7 +1053,12 @@ export class GameRoom {
     const p = this.participants.get(participantId);
     if (!p) return;
     p.isDisqualified = disqualified;
-    await prisma.participant.update({ where: { id: p.id }, data: { isDisqualified: disqualified } });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(p.id)
+      .update({ isDisqualified: disqualified });
     this.broadcastState();
   }
 
@@ -1026,7 +1067,12 @@ export class GameRoom {
     if (!p) return;
     p.score = Math.max(0, p.score + delta);
     p.lastDelta = delta;
-    await prisma.participant.update({ where: { id: p.id }, data: { score: p.score } });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(p.id)
+      .update({ score: p.score });
     this.broadcastState();
   }
 
@@ -1036,7 +1082,12 @@ export class GameRoom {
     p.score = 0;
     p.streak = 0;
     p.lastDelta = 0;
-    await prisma.participant.update({ where: { id: p.id }, data: { score: 0, streak: 0 } });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(p.id)
+      .update({ score: 0, streak: 0 });
     this.broadcastState();
   }
 
@@ -1044,7 +1095,12 @@ export class GameRoom {
     const p = this.participants.get(participantId);
     if (!p || !this.teams.some((t) => t.id === teamId)) return;
     p.teamId = teamId;
-    await prisma.participant.update({ where: { id: p.id }, data: { teamId } });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .collection(COLLECTIONS.participants)
+      .doc(p.id)
+      .update({ teamId });
     this.broadcastState();
   }
 
@@ -1068,14 +1124,15 @@ export class GameRoom {
       existing.pointsAwarded = newPoints;
     }
 
-    await prisma.participantAnswer.updateMany({
-      where: { sessionId: this.sessionId, participantId, questionId },
-      data: { isCorrect, pointsAwarded: newPoints },
-    });
-    await prisma.participant.update({
-      where: { id: p.id },
-      data: { score: p.score },
-    });
+    const sessionRef = getDb().collection(COLLECTIONS.sessions).doc(this.sessionId);
+    const answerDocId = `${participantId}_${questionId}`;
+    await Promise.all([
+      sessionRef
+        .collection(COLLECTIONS.answers)
+        .doc(answerDocId)
+        .set({ isCorrect, pointsAwarded: newPoints }, { merge: true }),
+      sessionRef.collection(COLLECTIONS.participants).doc(p.id).update({ score: p.score }),
+    ]);
 
     this.broadcastState();
   }
@@ -1084,13 +1141,13 @@ export class GameRoom {
     if (audio.musicEnabled !== undefined) this.settings.musicEnabled = audio.musicEnabled;
     if (audio.sfxEnabled !== undefined) this.settings.sfxEnabled = audio.sfxEnabled;
 
-    await prisma.gameSettings.update({
-      where: { sessionId: this.sessionId },
-      data: {
-        musicEnabled: this.settings.musicEnabled,
-        sfxEnabled: this.settings.sfxEnabled,
-      },
-    });
+    await getDb()
+      .collection(COLLECTIONS.sessions)
+      .doc(this.sessionId)
+      .update({
+        'settings.musicEnabled': this.settings.musicEnabled,
+        'settings.sfxEnabled': this.settings.sfxEnabled,
+      });
 
     const payload = {
       musicEnabled: this.settings.musicEnabled,
@@ -1181,22 +1238,26 @@ export class GameRoom {
     this.currentAnswers.set(p.id, stored);
 
     // Persist to DB
-    await prisma.participantAnswer.create({
-      data: {
+    const sessionRef = getDb().collection(COLLECTIONS.sessions).doc(this.sessionId);
+    const answerDocId = `${p.id}_${q.id}`;
+    await Promise.all([
+      sessionRef.collection(COLLECTIONS.answers).doc(answerDocId).set({
+        id: answerDocId,
         sessionId: this.sessionId,
         participantId: p.id,
         questionId: q.id,
-        selectedOptionIds: JSON.stringify(params.selectedOptionIds),
+        selectedOptionIds: params.selectedOptionIds,
         textAnswer: stored.textAnswer,
         isCorrect,
         pointsAwarded,
         responseTimeMs,
-      },
-    });
-    await prisma.participant.update({
-      where: { id: p.id },
-      data: { score: p.score, streak: p.streak },
-    });
+        submittedAt: new Date().toISOString(),
+      }),
+      sessionRef.collection(COLLECTIONS.participants).doc(p.id).update({
+        score: p.score,
+        streak: p.streak,
+      }),
+    ]);
 
     // Notify Host in real time
     const stats = this.getAnswerStats();

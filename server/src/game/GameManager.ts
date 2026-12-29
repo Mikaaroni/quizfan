@@ -8,8 +8,8 @@ import type {
   ServerToClientEvents,
   SessionStatus,
 } from '@quiz-platform/shared';
-import { prisma } from '../lib/prisma.js';
-import { mapQuestionToDTO } from '../lib/mappers.js';
+import { COLLECTIONS, getDb } from '../lib/firebase.js';
+import { mapQuestionToDTO, type StoredQuestion } from '../lib/mappers.js';
 import { GameRoom, type RoomParticipant } from './GameRoom.js';
 
 export class GameManager {
@@ -25,84 +25,95 @@ export class GameManager {
     const existing = this.rooms.get(sessionId);
     if (existing) return existing;
 
-    const session = await prisma.gameSession.findUnique({
-      where: { id: sessionId },
-      include: {
-        quiz: {
-          include: {
-            questions: {
-              orderBy: { orderIndex: 'asc' },
-              include: { options: { orderBy: { orderIndex: 'asc' } } },
-            },
-          },
-        },
-        settings: true,
-        teams: true,
-        participants: true,
-      },
-    });
+    const db = getDb();
+    const sessionRef = db.collection(COLLECTIONS.sessions).doc(sessionId);
+    const sessionSnap = await sessionRef.get();
+    if (!sessionSnap.exists) return null;
 
-    if (!session) return null;
+    const session = sessionSnap.data()!;
+    const quizRef = db.collection(COLLECTIONS.quizzes).doc(session.quizId);
 
+    const [quizSnap, questionsSnap, participantsSnap] = await Promise.all([
+      quizRef.get(),
+      quizRef.collection(COLLECTIONS.questions).get(),
+      sessionRef.collection(COLLECTIONS.participants).get(),
+    ]);
+
+    if (!quizSnap.exists) return null;
+    const quiz = quizSnap.data()!;
+
+    const questions = questionsSnap.docs
+      .map((d) => d.data() as StoredQuestion)
+      .sort((a, b) => a.orderIndex - b.orderIndex)
+      .map(mapQuestionToDTO);
+
+    const sSettings = session.settings ?? {};
     const settings: GameSettingsDTO = {
-      mode: (session.settings?.mode as GameMode) ?? 'CLASSIC',
-      maxParticipants: session.settings?.maxParticipants ?? 50,
-      defaultDurationSec: session.settings?.defaultDurationSec ?? 20,
-      defaultPoints: session.settings?.defaultPoints ?? 1000,
-      speedScoring: session.settings?.speedScoring ?? true,
-      randomizeQuestions: session.settings?.randomizeQuestions ?? false,
-      randomizeOptions: session.settings?.randomizeOptions ?? false,
-      showLeaderboardEachQ: session.settings?.showLeaderboardEachQ ?? true,
-      allowLateJoin: session.settings?.allowLateJoin ?? true,
-      requireApproval: session.settings?.requireApproval ?? false,
-      musicEnabled: session.settings?.musicEnabled ?? true,
-      sfxEnabled: session.settings?.sfxEnabled ?? true,
-      showNicknames: session.settings?.showNicknames ?? true,
-      autoAdvance: session.settings?.autoAdvance ?? false,
-      allowAnswerReview: session.settings?.allowAnswerReview ?? true,
-      teamCount: session.settings?.teamCount ?? 2,
+      mode: (sSettings.mode as GameMode) ?? 'CLASSIC',
+      maxParticipants: sSettings.maxParticipants ?? 50,
+      defaultDurationSec: sSettings.defaultDurationSec ?? 20,
+      defaultPoints: sSettings.defaultPoints ?? 1000,
+      speedScoring: sSettings.speedScoring ?? true,
+      randomizeQuestions: sSettings.randomizeQuestions ?? false,
+      randomizeOptions: sSettings.randomizeOptions ?? false,
+      showLeaderboardEachQ: sSettings.showLeaderboardEachQ ?? true,
+      allowLateJoin: sSettings.allowLateJoin ?? true,
+      requireApproval: sSettings.requireApproval ?? false,
+      musicEnabled: sSettings.musicEnabled ?? true,
+      sfxEnabled: sSettings.sfxEnabled ?? true,
+      showNicknames: sSettings.showNicknames ?? true,
+      autoAdvance: sSettings.autoAdvance ?? false,
+      allowAnswerReview: sSettings.allowAnswerReview ?? true,
+      teamCount: sSettings.teamCount ?? 2,
     };
 
-    const participants: RoomParticipant[] = session.participants.map((p) => ({
-      id: p.id,
-      sessionId: p.sessionId,
-      teamId: p.teamId,
-      nickname: p.nickname,
-      avatar: p.avatar,
-      reconnectToken: p.reconnectToken,
-      approvalStatus: p.approvalStatus as ApprovalStatus,
-      connectionStatus: p.connectionStatus as ConnectionStatus,
-      isBlocked: p.isBlocked,
-      isMuted: p.isMuted,
-      isDisqualified: p.isDisqualified,
-      score: p.score,
-      streak: p.streak,
-      lastDelta: 0,
-      hasAnsweredCurrent: false,
-      lastAnswerCorrect: null,
-      lastPointsAwarded: 0,
-      joinedAt: p.joinedAt.toISOString(),
-      socketId: null,
-    }));
+    const participants: RoomParticipant[] = participantsSnap.docs.map((d) => {
+      const p = d.data();
+      return {
+        id: p.id,
+        sessionId: p.sessionId,
+        teamId: p.teamId ?? null,
+        nickname: p.nickname,
+        avatar: p.avatar,
+        reconnectToken: p.reconnectToken,
+        approvalStatus: p.approvalStatus as ApprovalStatus,
+        connectionStatus: p.connectionStatus as ConnectionStatus,
+        isBlocked: Boolean(p.isBlocked),
+        isMuted: Boolean(p.isMuted),
+        isDisqualified: Boolean(p.isDisqualified),
+        score: p.score ?? 0,
+        streak: p.streak ?? 0,
+        lastDelta: 0,
+        hasAnsweredCurrent: false,
+        lastAnswerCorrect: null,
+        lastPointsAwarded: 0,
+        joinedAt: typeof p.joinedAt === 'string' ? p.joinedAt : new Date().toISOString(),
+        socketId: null,
+      };
+    });
+
+    const teams = ((session.teams as Array<{ id: string; name: string; color: string; totalScore?: number }>) ?? []).map(
+      (t) => ({
+        id: t.id,
+        name: t.name,
+        color: t.color,
+        totalScore: t.totalScore ?? 0,
+        memberCount: participants.filter((p) => p.teamId === t.id).length,
+      })
+    );
 
     const room = new GameRoom({
       io: this.io,
       sessionId: session.id,
       gamePin: session.gamePin,
       hostId: session.hostId,
-      quizTitle: session.quiz.title,
+      quizTitle: quiz.title,
       settings,
-      questions: session.quiz.questions.map(mapQuestionToDTO),
-      teams: session.teams.map((t) => ({
-        id: t.id,
-        name: t.name,
-        color: t.color,
-        totalScore: t.totalScore,
-        memberCount: participants.filter((p) => p.teamId === t.id).length,
-      })),
+      questions,
+      teams,
       status: session.status as SessionStatus,
-      currentQuestionIndex: session.currentQuestionIndex,
-      isLobbyLocked: session.isLobbyLocked,
+      currentQuestionIndex: session.currentQuestionIndex ?? 0,
+      isLobbyLocked: Boolean(session.isLobbyLocked),
       participants,
     });
 
@@ -118,12 +129,15 @@ export class GameManager {
       return this.getOrLoadRoom(cachedId);
     }
 
-    const session = await prisma.gameSession.findUnique({
-      where: { gamePin: cleanPin },
-      select: { id: true },
-    });
-    if (!session) return null;
-    return this.getOrLoadRoom(session.id);
+    const db = getDb();
+    const snap = await db
+      .collection(COLLECTIONS.sessions)
+      .where('gamePin', '==', cleanPin)
+      .limit(1)
+      .get();
+
+    if (snap.empty) return null;
+    return this.getOrLoadRoom(snap.docs[0].id);
   }
 
   public handleDisconnect(socketId: string) {

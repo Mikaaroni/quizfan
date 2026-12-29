@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
-import { prisma } from '../lib/prisma.js';
+import { COLLECTIONS, getDb } from '../lib/firebase.js';
 
 const app = createApp();
 
@@ -24,14 +24,17 @@ describe('Phase 3 Core REST API', () => {
   });
 
   afterAll(async () => {
+    const db = getDb();
     if (createdSessionId) {
-      await prisma.gameSession.deleteMany({ where: { id: createdSessionId } });
+      await db.collection(COLLECTIONS.sessions).doc(createdSessionId).delete().catch(() => {});
     }
     if (createdQuizId) {
-      await prisma.quiz.deleteMany({ where: { id: createdQuizId } });
+      await db.collection(COLLECTIONS.quizzes).doc(createdQuizId).delete().catch(() => {});
     }
-    await prisma.user.deleteMany({ where: { email: testHostEmail } });
-    await prisma.$disconnect();
+    const userSnap = await db.collection(COLLECTIONS.users).where('email', '==', testHostEmail).get();
+    for (const d of userSnap.docs) {
+      await d.ref.delete().catch(() => {});
+    }
   });
 
   it('responds on /api/health', async () => {

@@ -6,7 +6,7 @@ import request from 'supertest';
 import type { ClientToServerEvents, ServerToClientEvents } from '@quiz-platform/shared';
 import { createApp } from '../app.js';
 import { registerSocketHandlers } from '../socket/registerSocketHandlers.js';
-import { prisma } from '../lib/prisma.js';
+import { COLLECTIONS, getDb } from '../lib/firebase.js';
 import type { GameManager } from '../game/GameManager.js';
 
 type ClientSock = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -77,9 +77,9 @@ describe('Phase 4 Real-Time Game Engine', () => {
     for (const s of sockets) s.disconnect();
     manager.cleanupAll();
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-    if (sessionId) await prisma.gameSession.deleteMany({ where: { id: sessionId } });
-    if (quizId) await prisma.quiz.deleteMany({ where: { id: quizId } });
-    await prisma.$disconnect();
+    const db = getDb();
+    if (sessionId) await db.collection(COLLECTIONS.sessions).doc(sessionId).delete().catch(() => {});
+    if (quizId) await db.collection(COLLECTIONS.quizzes).doc(quizId).delete().catch(() => {});
   });
 
   function connectClient(token?: string): Promise<ClientSock> {
@@ -200,7 +200,8 @@ describe('Phase 4 Real-Time Game Engine', () => {
     const endAck = await new Promise<any>((res) => hostSock.emit('host:end_game', res));
     expect(endAck.ok).toBe(true);
 
-    const history = await prisma.gameHistory.findUnique({ where: { sessionId } });
+    const sessionDoc = await getDb().collection(COLLECTIONS.sessions).doc(sessionId).get();
+    const history = sessionDoc.data()?.history;
     expect(history).toBeTruthy();
     expect(history?.totalParticipants).toBe(2);
     expect(history?.averageAccuracy).toBe(50);
