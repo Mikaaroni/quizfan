@@ -2036,8 +2036,8 @@ export function HostControlDashboard() {
                     </div>
                   )}
 
-                  {/* DRAMATIC VERTICAL ARCADE ANSWER PILLARS (on Reveal / Ended / or with Votes) */}
-                  {stats && (isRevealed || state.phase === 'QUESTION_ENDED' || stats.answeredCount > 0) && (
+                  {/* DRAMATIC VERTICAL ARCADE ANSWER PILLARS (shown ONLY after question ends / reveals!) */}
+                  {stats && (isRevealed || state.phase === 'QUESTION_ENDED') && (
                     <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-5 sm:p-6">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-ink uppercase">

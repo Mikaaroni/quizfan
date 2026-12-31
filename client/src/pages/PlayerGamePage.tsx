@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
+  BarChart3,
   CheckCircle2,
   Clock,
   Crosshair,
@@ -1551,6 +1552,69 @@ export function PlayerGamePage() {
           {state.selfResult.explanation && (
             <div className="card-shadow w-full rounded-xl border-2 border-line bg-surface p-4 text-sm font-medium text-ink">
               {state.selfResult.explanation}
+            </div>
+          )}
+
+          {/* How the Room Voted — shown right after each question is revealed! */}
+          {state.answerStats && state.answerStats.distribution.length > 0 && (
+            <div className="card-shadow w-full rounded-2xl border-2 border-line bg-surface p-4 text-left text-ink sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display flex items-center gap-2 text-sm font-extrabold text-ink uppercase">
+                  <BarChart3 className="h-4 w-4 text-accent-ink" />
+                  How the Room Voted
+                </h2>
+                <span className="font-mono-pin text-[11px] font-bold text-ink-muted">
+                  {state.answerStats.answeredCount}{' '}
+                  {state.answerStats.answeredCount === 1 ? 'vote' : 'votes'}
+                </span>
+              </div>
+
+              <div
+                className="mt-4 grid items-end gap-2.5"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.min(state.answerStats.distribution.length, 6)}, minmax(0, 1fr))`,
+                }}
+              >
+                {state.answerStats.distribution.map((d, idx) => {
+                  const maxPct = Math.max(
+                    ...state.answerStats!.distribution.map((x) => x.percentage),
+                    10
+                  );
+                  const barHeightPx = Math.max(10, Math.round((d.percentage / maxPct) * 86));
+                  return (
+                    <div key={d.optionId} className="flex flex-col items-center">
+                      <div className="mb-1 flex items-center gap-0.5">
+                        {d.isCorrect && (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                        )}
+                        <span className="font-mono-pin text-xs font-black text-ink">
+                          {d.count}
+                        </span>
+                      </div>
+                      <div className="flex h-[96px] w-full items-end justify-center rounded-xl bg-surface-alt p-1.5">
+                        <motion.div
+                          initial={{ height: 0 }}
+                          animate={{ height: barHeightPx }}
+                          transition={{ type: 'spring', stiffness: 200, damping: 20 }}
+                          style={{ backgroundColor: d.color }}
+                          className={`w-full max-w-[44px] rounded-lg ${
+                            d.isCorrect ? 'ring-2 ring-emerald-500' : 'opacity-75'
+                          }`}
+                        />
+                      </div>
+                      <span
+                        className="font-mono-pin mt-1.5 flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-black text-white"
+                        style={{ backgroundColor: d.color }}
+                      >
+                        {OPTION_LABELS[idx] ?? idx + 1}
+                      </span>
+                      <span className="mt-0.5 text-[10px] font-bold text-ink-muted">
+                        {d.percentage}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

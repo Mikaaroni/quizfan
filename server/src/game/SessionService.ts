@@ -673,6 +673,10 @@ function buildPlayerStatePayload(
     self,
     selfAnswered: Boolean(ans),
     selfResult,
+    answerStats:
+      ctx.session.phase === 'ANSWER_REVEALED'
+        ? buildAnswerStats(q, ctx.participants, ctx.currentAnswers)
+        : undefined,
     lobbyPlayers,
     leaderboard:
       showBoard && ctx.settings.mode !== 'PRACTICE'

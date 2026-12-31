@@ -145,6 +145,7 @@ describe('Serverless Authoritative Game Engine (QUIZFAN)', () => {
     expect(p1ActiveRes.body.state.phase).toBe('QUESTION_ACTIVE');
     expect(p1ActiveRes.body.state.playerQuestion).toBeTruthy();
     expect(p1ActiveRes.body.state.playerQuestion.options[0].isCorrect).toBeUndefined();
+    expect(p1ActiveRes.body.state.answerStats).toBeUndefined();
 
     const pauseRes = await request(app)
       .post(`/api/sessions/${sessionId}/host/pause_game`)
@@ -201,6 +202,10 @@ describe('Serverless Authoritative Game Engine (QUIZFAN)', () => {
     expect(p1Revealed.status).toBe(200);
     expect(p1Revealed.body.state.selfResult.isCorrect).toBe(true);
     expect(p1Revealed.body.state.selfResult.pointsAwarded).toBeGreaterThan(0);
+    // Room vote breakdown is revealed to players after each question
+    expect(p1Revealed.body.state.answerStats).toBeTruthy();
+    expect(p1Revealed.body.state.answerStats.answeredCount).toBe(2);
+    expect(p1Revealed.body.state.answerStats.distribution).toHaveLength(2);
     // Live Top 10 ranking is immediately visible after Question 1 reveal
     expect(Array.isArray(p1Revealed.body.state.leaderboard)).toBe(true);
     expect(p1Revealed.body.state.leaderboard).toHaveLength(2);
