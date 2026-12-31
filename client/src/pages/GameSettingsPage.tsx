@@ -4,6 +4,7 @@ import { ArrowLeft, Layers, Play, Shield, Sliders, Users } from 'lucide-react';
 import { TIMER_PRESETS, type GameMode, type GameSettingsDTO } from '@quiz-platform/shared';
 import { Navbar } from '../components/Navbar';
 import { apiFetch } from '../lib/api';
+import { SpotlightCard } from '../components/reactbits/SpotlightCard';
 
 const MODES: Array<{ id: GameMode; title: string; desc: string }> = [
   {
@@ -130,7 +131,7 @@ export function GameSettingsPage() {
           <button
             onClick={handleLaunch}
             disabled={launching}
-            className="hidden min-h-[42px] items-center gap-2 rounded-lg bg-success-solid px-5 py-2.5 text-sm font-bold text-white transition hover:bg-success-solid-hover disabled:opacity-50 sm:inline-flex"
+            className="btn-arcade hidden min-h-[44px] items-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid px-5 py-2.5 text-sm font-extrabold text-white hover:bg-success-solid-hover disabled:opacity-50 sm:inline-flex"
           >
             <Play className="h-4 w-4 fill-current" />
             {launching ? 'Creating Lobby...' : 'Generate Game PIN'}
@@ -151,19 +152,23 @@ export function GameSettingsPage() {
           </h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {MODES.map((m) => (
-              <button
+              <SpotlightCard
                 key={m.id}
-                type="button"
-                onClick={() => setSettings({ ...settings, mode: m.id })}
-                className={`card-shadow theme-transition rounded-xl border p-4 text-left ${
+                className={`card-shadow theme-transition rounded-2xl border-2 ${
                   settings.mode === m.id
-                    ? 'border-accent bg-accent-soft ring-1 ring-accent/30'
+                    ? 'border-accent bg-accent-soft ring-2 ring-accent/25'
                     : 'border-line bg-surface hover:border-line-strong'
                 }`}
               >
-                <div className="text-sm font-bold text-ink">{m.title}</div>
-                <div className="mt-1 text-xs leading-relaxed text-ink-muted">{m.desc}</div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSettings({ ...settings, mode: m.id })}
+                  className="h-full w-full p-4 text-left"
+                >
+                  <div className="font-display text-base font-extrabold text-ink">{m.title}</div>
+                  <div className="mt-1 text-xs leading-relaxed text-ink-muted">{m.desc}</div>
+                </button>
+              </SpotlightCard>
             ))}
           </div>
         </section>
@@ -305,7 +310,7 @@ export function GameSettingsPage() {
         <button
           onClick={handleLaunch}
           disabled={launching}
-          className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-success-solid py-3 text-sm font-bold text-white transition hover:bg-success-solid-hover disabled:opacity-50"
+          className="btn-arcade flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid py-3 text-sm font-extrabold text-white hover:bg-success-solid-hover disabled:opacity-50"
         >
           <Play className="h-4 w-4 fill-current" />
           {launching ? 'Creating Lobby...' : 'Generate Game PIN'}

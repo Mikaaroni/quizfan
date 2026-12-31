@@ -42,6 +42,10 @@ import { soundEngine } from '../lib/sound';
 import { useSyncedTimer } from '../hooks/useSyncedTimer';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { ArcadePodium } from '../components/ArcadePodium';
+import { DecryptedText } from '../components/reactbits/DecryptedText';
+import { CountUp } from '../components/reactbits/CountUp';
+import { ConfettiBurst } from '../components/reactbits/ConfettiBurst';
 
 export function HostControlDashboard() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -252,6 +256,7 @@ export function HostControlDashboard() {
 
   return (
     <div className="theme-transition pb-safe min-h-dvh bg-page text-ink">
+      <ConfettiBurst active={state.phase === 'FINISHED'} />
       {/* Top Broadcast Command Bar */}
       <header className="theme-transition pt-safe sticky top-0 z-30 border-b border-line bg-header px-3 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2.5 sm:gap-4">
@@ -282,7 +287,7 @@ export function HostControlDashboard() {
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-bold text-accent-ink uppercase">PIN</span>
               <span className="font-mono-pin text-lg font-extrabold tracking-widest text-ink sm:text-2xl">
-                {state.gamePin}
+                <DecryptedText text={state.gamePin} speed={30} />
               </span>
             </div>
             <button
@@ -424,7 +429,7 @@ export function HostControlDashboard() {
               {state.phase === 'LOBBY' ? (
                 <button
                   onClick={() => sendHostAction('start_game')}
-                  className="col-span-2 flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-success-solid py-2.5 text-sm font-bold text-white hover:bg-success-solid-hover"
+                  className="btn-arcade col-span-2 flex min-h-[46px] items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid py-2.5 text-sm font-extrabold text-white hover:bg-success-solid-hover"
                 >
                   <Play className="h-4 w-4 fill-current" />
                   Start Session
@@ -432,7 +437,7 @@ export function HostControlDashboard() {
               ) : state.phase === 'PAUSED' ? (
                 <button
                   onClick={() => sendHostAction('resume_game')}
-                  className="col-span-2 flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-success-solid py-2.5 text-sm font-bold text-white hover:bg-success-solid-hover"
+                  className="btn-arcade col-span-2 flex min-h-[46px] items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid py-2.5 text-sm font-extrabold text-white hover:bg-success-solid-hover"
                 >
                   <Play className="h-4 w-4 fill-current" />
                   Resume Session
@@ -441,7 +446,7 @@ export function HostControlDashboard() {
                 <button
                   onClick={() => sendHostAction('pause_game')}
                   disabled={state.phase !== 'QUESTION_ACTIVE'}
-                  className="col-span-2 flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-warning-solid py-2 text-xs font-bold text-white hover:bg-warning-solid-hover disabled:opacity-40"
+                  className="btn-arcade col-span-2 flex min-h-[42px] items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-warning-solid py-2 text-xs font-extrabold text-white hover:bg-warning-solid-hover disabled:opacity-40"
                 >
                   <Pause className="h-4 w-4" />
                   Pause Session
@@ -665,8 +670,14 @@ export function HostControlDashboard() {
                 </div>
               )}
 
+              {state.leaderboard && state.leaderboard.length > 0 && (
+                <div className="mt-4 border-b border-line pb-4">
+                  <ArcadePodium entries={state.leaderboard} />
+                </div>
+              )}
+
               <div className="mt-4 space-y-2">
-                {(state.leaderboard ?? []).slice(0, 10).map((entry) => (
+                {(state.leaderboard ?? []).slice(3, 10).map((entry) => (
                   <div
                     key={entry.participantId}
                     className="flex items-center justify-between rounded-xl border border-line bg-surface-alt px-3.5 py-2.5"
@@ -679,7 +690,7 @@ export function HostControlDashboard() {
                       <span className="truncate font-bold text-ink">{entry.nickname}</span>
                     </div>
                     <div className="font-mono-pin shrink-0 font-extrabold text-success-ink">
-                      {entry.score} pts
+                      <CountUp to={entry.score} suffix=" pts" />
                     </div>
                   </div>
                 ))}

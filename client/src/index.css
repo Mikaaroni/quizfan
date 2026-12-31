@@ -3,99 +3,112 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* Precision Broadcast Studio — Light Mode (Architectural Paper + Signal Cobalt) */
-  --bg-page: #f8f9fa;
+  /* Tactile Arcade Game-Show — Light Mode (Warm Cream Paper + Electric Tangerine) */
+  --bg-page: #fffbf5;
   --bg-surface: #ffffff;
-  --bg-surface-alt: #f1f3f5;
-  --bg-surface-hover: #e5e7eb;
-  --bg-header: rgba(255, 255, 255, 0.92);
-  --bg-overlay: rgba(15, 23, 42, 0.52);
+  --bg-surface-alt: #f5efe6;
+  --bg-surface-hover: #ebe2d5;
+  --bg-header: rgba(255, 251, 245, 0.92);
+  --bg-overlay: rgba(24, 24, 27, 0.56);
 
-  --text-ink: #111827;
-  --text-ink-muted: #4b5563;
-  --text-ink-subtle: #6b7280;
+  --text-ink: #18181b;
+  --text-ink-muted: #52525b;
+  --text-ink-subtle: #71717a;
 
-  --border-line: #e5e7eb;
-  --border-line-strong: #d1d5db;
+  --border-line: #e7dfd3;
+  --border-line-strong: #d4c8b8;
 
-  --accent-main: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-soft: rgba(29, 78, 216, 0.08);
-  --accent-ink: #1d4ed8;
-  --accent-border: rgba(29, 78, 216, 0.28);
+  --accent-main: #ff4d2d;
+  --accent-hover: #e63c1e;
+  --accent-soft: rgba(255, 77, 45, 0.1);
+  --accent-ink: #d9381a;
+  --accent-border: rgba(255, 77, 45, 0.34);
+
+  /* Secondary Pop Accents */
+  --pop-teal: #0d9488;
+  --pop-gold: #f59e0b;
+  --pop-cobalt: #2563eb;
 
   /* Semantic Status Tokens */
   --status-success-bg: #ecfdf5;
-  --status-success-border: #a7f3d0;
+  --status-success-border: #6ee7b7;
   --status-success-ink: #047857;
   --status-success-solid: #059669;
   --status-success-solid-hover: #047857;
 
   --status-danger-bg: #fef2f2;
-  --status-danger-border: #fecaca;
+  --status-danger-border: #fca5a5;
   --status-danger-ink: #b91c1c;
   --status-danger-solid: #dc2626;
   --status-danger-solid-hover: #b91c1c;
 
   --status-warning-bg: #fffbeb;
-  --status-warning-border: #fde68a;
+  --status-warning-border: #fcd34d;
   --status-warning-ink: #b45309;
-  --status-warning-solid: #d97706;
-  --status-warning-solid-hover: #b45309;
+  --status-warning-solid: #f59e0b;
+  --status-warning-solid-hover: #d97706;
 
-  --countdown-bg: #111827;
-  --countdown-ink: #ffffff;
-  --countdown-sub: #93c5fd;
+  --countdown-bg: #18181b;
+  --countdown-ink: #fffbf5;
+  --countdown-sub: #fbbf24;
 
-  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.05), 0 4px 12px -2px rgba(17, 24, 39, 0.04);
+  --shadow-card: 0 2px 0 0 rgba(24, 24, 27, 0.08), 0 8px 20px -6px rgba(24, 24, 27, 0.06);
+  --shadow-pop: 4px 4px 0 0 #18181b;
+  --shadow-btn: 0 4px 0 0 rgba(24, 24, 27, 0.22);
 }
 
 .dark {
-  /* Precision Broadcast Studio — Dark Mode (True Obsidian + Signal Cobalt) */
-  --bg-page: #09090b;
-  --bg-surface: #121215;
-  --bg-surface-alt: #18181b;
-  --bg-surface-hover: #27272a;
-  --bg-header: rgba(9, 9, 11, 0.92);
-  --bg-overlay: rgba(0, 0, 0, 0.76);
+  /* Tactile Arcade Game-Show — Dark Mode (Deep Arcade Obsidian + Electric Tangerine) */
+  --bg-page: #101014;
+  --bg-surface: #18181f;
+  --bg-surface-alt: #21212b;
+  --bg-surface-hover: #2c2c38;
+  --bg-header: rgba(16, 16, 20, 0.92);
+  --bg-overlay: rgba(0, 0, 0, 0.78);
 
-  --text-ink: #f4f4f5;
-  --text-ink-muted: #a1a1aa;
-  --text-ink-subtle: #71717a;
+  --text-ink: #faf8f5;
+  --text-ink-muted: #a8a6b3;
+  --text-ink-subtle: #787687;
 
-  --border-line: #27272a;
-  --border-line-strong: #3f3f46;
+  --border-line: #2a2a36;
+  --border-line-strong: #3e3e4f;
 
-  --accent-main: #2563eb;
-  --accent-hover: #3b82f6;
-  --accent-soft: rgba(59, 130, 246, 0.14);
-  --accent-ink: #60a5fa;
-  --accent-border: rgba(59, 130, 246, 0.36);
+  --accent-main: #ff5a36;
+  --accent-hover: #ff7050;
+  --accent-soft: rgba(255, 90, 54, 0.16);
+  --accent-ink: #ff8066;
+  --accent-border: rgba(255, 90, 54, 0.42);
+
+  --pop-teal: #14b8a6;
+  --pop-gold: #fbbf24;
+  --pop-cobalt: #3b82f6;
 
   /* Semantic Status Tokens */
-  --status-success-bg: rgba(16, 185, 129, 0.12);
-  --status-success-border: rgba(16, 185, 129, 0.34);
+  --status-success-bg: rgba(16, 185, 129, 0.14);
+  --status-success-border: rgba(52, 211, 153, 0.4);
   --status-success-ink: #34d399;
-  --status-success-solid: #059669;
-  --status-success-solid-hover: #10b981;
+  --status-success-solid: #10b981;
+  --status-success-solid-hover: #34d399;
 
-  --status-danger-bg: rgba(239, 68, 68, 0.12);
-  --status-danger-border: rgba(239, 68, 68, 0.34);
+  --status-danger-bg: rgba(239, 68, 68, 0.14);
+  --status-danger-border: rgba(248, 113, 113, 0.4);
   --status-danger-ink: #f87171;
-  --status-danger-solid: #dc2626;
-  --status-danger-solid-hover: #ef4444;
+  --status-danger-solid: #ef4444;
+  --status-danger-solid-hover: #f87171;
 
-  --status-warning-bg: rgba(245, 158, 11, 0.12);
-  --status-warning-border: rgba(245, 158, 11, 0.34);
+  --status-warning-bg: rgba(245, 158, 11, 0.14);
+  --status-warning-border: rgba(251, 191, 36, 0.42);
   --status-warning-ink: #fbbf24;
-  --status-warning-solid: #d97706;
-  --status-warning-solid-hover: #f59e0b;
+  --status-warning-solid: #f59e0b;
+  --status-warning-solid-hover: #fbbf24;
 
-  --countdown-bg: #09090b;
-  --countdown-ink: #f4f4f5;
-  --countdown-sub: #60a5fa;
+  --countdown-bg: #101014;
+  --countdown-ink: #faf8f5;
+  --countdown-sub: #fbbf24;
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 2px 0 0 rgba(0, 0, 0, 0.45), 0 10px 26px -8px rgba(0, 0, 0, 0.55);
+  --shadow-pop: 4px 4px 0 0 rgba(255, 90, 54, 0.45);
+  --shadow-btn: 0 4px 0 0 rgba(0, 0, 0, 0.45);
 }
 
 @theme inline {
@@ -118,6 +131,10 @@
   --color-accent-soft: var(--accent-soft);
   --color-accent-ink: var(--accent-ink);
   --color-accent-border: var(--accent-border);
+
+  --color-pop-teal: var(--pop-teal);
+  --color-pop-gold: var(--pop-gold);
+  --color-pop-cobalt: var(--pop-cobalt);
 
   --color-success-bg: var(--status-success-bg);
   --color-success-border: var(--status-success-border);
@@ -157,6 +174,13 @@
     overflow-x: clip;
     transition: background-color 150ms ease, color 150ms ease;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
   }
 
   button,
@@ -201,6 +225,26 @@
 
 .card-shadow {
   box-shadow: var(--shadow-card);
+}
+
+/* Neo-Pop Tactile Game Card */
+.card-pop {
+  box-shadow: var(--shadow-pop);
+}
+
+/* Tactile Pressable Arcade Hardware Button */
+.btn-arcade {
+  box-shadow: var(--shadow-btn);
+  transition: transform 90ms ease, box-shadow 90ms ease, background-color 140ms ease;
+}
+
+.btn-arcade:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn-arcade:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 0 rgba(24, 24, 27, 0.25);
 }
 
 .theme-transition {

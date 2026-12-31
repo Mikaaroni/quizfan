@@ -14,6 +14,8 @@ import {
 import { QUIZ_CATEGORIES } from '@quiz-platform/shared';
 import { Navbar } from '../components/Navbar';
 import { apiFetch } from '../lib/api';
+import { SpotlightCard } from '../components/reactbits/SpotlightCard';
+import { CountUp } from '../components/reactbits/CountUp';
 
 interface QuizSummary {
   id: string;
@@ -134,22 +136,31 @@ export function HostDashboard() {
             </h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-ink-muted sm:text-sm">
               <span>
-                <strong className="tabular-nums text-ink">{quizzes.length}</strong> quizzes
+                <strong className="text-ink">
+                  <CountUp to={quizzes.length} />
+                </strong>{' '}
+                quizzes
               </span>
               <span className="text-line-strong">/</span>
               <span>
-                <strong className="tabular-nums text-ink">{totalQuestions}</strong> questions
+                <strong className="text-ink">
+                  <CountUp to={totalQuestions} />
+                </strong>{' '}
+                questions
               </span>
               <span className="text-line-strong">/</span>
               <span>
-                <strong className="tabular-nums text-ink">{sessions.length}</strong> recent sessions
+                <strong className="text-ink">
+                  <CountUp to={sessions.length} />
+                </strong>{' '}
+                recent sessions
               </span>
             </div>
           </div>
 
           <button
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-accent-hover"
+            className="btn-arcade inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-accent px-5 py-2.5 text-sm font-extrabold text-white hover:bg-accent-hover"
           >
             <Plus className="h-4 w-4" />
             New Quiz
@@ -230,63 +241,67 @@ export function HostDashboard() {
         ) : (
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filteredQuizzes.map((quiz) => (
-              <div
+              <SpotlightCard
                 key={quiz.id}
-                className="card-shadow theme-transition flex flex-col justify-between rounded-xl border border-line bg-surface p-5 hover:border-line-strong"
+                className="card-shadow theme-transition rounded-2xl border-2 border-line bg-surface p-5 hover:border-line-strong"
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-block rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-ink">
-                      {quiz.category}
-                    </span>
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                        quiz.isPublished === false
-                          ? 'bg-surface-alt text-ink-subtle'
-                          : 'bg-success-bg text-success-ink'
-                      }`}
-                    >
-                      {quiz.isPublished === false ? 'Draft' : 'Published'}
-                    </span>
+                <div className="flex h-full flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-block rounded-lg bg-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-accent-ink">
+                        {quiz.category}
+                      </span>
+                      <span
+                        className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                          quiz.isPublished === false
+                            ? 'bg-surface-alt text-ink-subtle'
+                            : 'bg-success-bg text-success-ink'
+                        }`}
+                      >
+                        {quiz.isPublished === false ? 'Draft' : 'Published'}
+                      </span>
+                    </div>
+                    <h3 className="font-display mt-3 text-lg font-extrabold text-ink">
+                      {quiz.title}
+                    </h3>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted sm:text-sm">
+                      {quiz.description || 'No description added.'}
+                    </p>
                   </div>
-                  <h3 className="mt-3 text-base font-bold text-ink">{quiz.title}</h3>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted sm:text-sm">
-                    {quiz.description || 'No description added.'}
-                  </p>
-                </div>
 
-                <div className="mt-5 border-t border-line pt-4">
-                  <div className="tabular-nums flex items-center justify-between text-xs text-ink-muted">
-                    <span>{quiz._count.questions} questions</span>
-                    <span>{quiz._count.sessions} sessions</span>
-                  </div>
-                  <div className="mt-3 flex items-center gap-2">
-                    <button
-                      onClick={() => navigate(`/host/quizzes/${quiz.id}/settings`)}
-                      disabled={quiz._count.questions === 0}
-                      className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-success-solid py-2 text-xs font-bold text-white transition hover:bg-success-solid-hover disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      Host Live
-                    </button>
-                    <button
-                      onClick={() => navigate(`/host/quizzes/${quiz.id}/edit`)}
-                      className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt px-3 py-2 text-xs font-semibold text-ink transition hover:bg-surface-hover"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDeleteQuiz(quiz.id)}
-                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-line text-ink-muted transition hover:border-danger-border hover:bg-danger-bg hover:text-danger-ink"
-                      title="Delete quiz"
-                      aria-label="Delete quiz"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                  <div className="mt-5 border-t border-line pt-4">
+                    <div className="tabular-nums flex items-center justify-between text-xs font-semibold text-ink-muted">
+                      <span>{quiz._count.questions} questions</span>
+                      <span>{quiz._count.sessions} sessions</span>
+                    </div>
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        onClick={() => navigate(`/host/quizzes/${quiz.id}/settings`)}
+                        disabled={quiz._count.questions === 0}
+                        className="btn-arcade flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-black/15 bg-success-solid py-2 text-xs font-extrabold text-white hover:bg-success-solid-hover disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Host Live
+                      </button>
+                      <button
+                        onClick={() => navigate(`/host/quizzes/${quiz.id}/edit`)}
+                        className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border-2 border-line-strong bg-surface-alt px-3.5 py-2 text-xs font-bold text-ink transition hover:bg-surface-hover"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => handleDeleteQuiz(quiz.id)}
+                        className="flex h-[40px] w-[40px] items-center justify-center rounded-xl border-2 border-line text-ink-muted transition hover:border-danger-border hover:bg-danger-bg hover:text-danger-ink"
+                        title="Delete quiz"
+                        aria-label="Delete quiz"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </SpotlightCard>
             ))}
           </div>
         )}

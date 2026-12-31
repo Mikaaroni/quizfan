@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { CheckCircle2, Clock, Send, Trophy, WifiOff, XCircle } from 'lucide-react';
 import {
   AVATAR_PRESETS,
@@ -17,6 +18,12 @@ import { useSyncedTimer } from '../hooks/useSyncedTimer';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { BrandLogo } from '../components/BrandLogo';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { ArcadePodium } from '../components/ArcadePodium';
+import { Squares } from '../components/reactbits/Squares';
+import { SplitText } from '../components/reactbits/SplitText';
+import { TiltedCard } from '../components/reactbits/TiltedCard';
+import { CountUp } from '../components/reactbits/CountUp';
+import { ConfettiBurst } from '../components/reactbits/ConfettiBurst';
 
 const PLAYER_TOKEN_KEY = 'quizfan_participant_token';
 const PLAYER_PIN_KEY = 'quizfan_participant_pin';
@@ -317,14 +324,14 @@ export function PlayerGamePage() {
   if (kickedMsg) {
     return (
       <div className="theme-transition pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center bg-page p-6 text-center text-ink">
-        <XCircle className="h-12 w-12 text-danger-ink" />
-        <h1 className="mt-4 text-xl font-extrabold sm:text-2xl">{kickedMsg}</h1>
+        <XCircle className="h-14 w-14 text-danger-ink" />
+        <h1 className="font-display mt-4 text-2xl font-extrabold">{kickedMsg}</h1>
         <button
           onClick={() => {
             setKickedMsg(null);
             setPinVerified(false);
           }}
-          className="mt-6 min-h-[46px] rounded-xl bg-accent px-6 py-3 text-sm font-bold text-white hover:bg-accent-hover"
+          className="btn-arcade mt-6 min-h-[48px] rounded-xl border-2 border-black/15 bg-accent px-6 py-3 text-sm font-extrabold text-white hover:bg-accent-hover"
         >
           Join Another Session
         </button>
@@ -335,151 +342,160 @@ export function PlayerGamePage() {
   // 1. JOIN SCREEN
   if (!state) {
     return (
-      <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center bg-page px-4 py-12 text-ink">
-        <div className="pt-safe absolute top-4 right-4">
+      <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-page px-4 py-12 text-ink">
+        <Squares
+          direction="diagonal"
+          speed={0.28}
+          squareSize={48}
+          borderColor="rgba(120, 113, 108, 0.14)"
+          hoverFillColor="rgba(255, 77, 45, 0.16)"
+        />
+        <div className="pt-safe absolute top-4 right-4 z-20">
           <ThemeSelector variant="compact" />
         </div>
 
-        <div className="mb-6">
+        <div className="relative z-10 mb-6">
           <BrandLogo showSubtitle size="md" />
         </div>
 
-        <div className="card-shadow theme-transition w-full max-w-md rounded-2xl border border-line bg-surface p-5 sm:p-7">
-          <div className="flex items-center justify-between border-b border-line pb-3.5">
-            <div>
-              <h1 className="text-base font-bold text-ink">
-                {pinVerified ? 'Choose Your Profile' : 'Join a Live Session'}
-              </h1>
-              <p className="text-xs text-ink-muted">
-                {pinVerified
-                  ? `Session PIN ${pin}`
-                  : 'Enter the 6-digit PIN from your host screen.'}
-              </p>
-            </div>
-            <span className="font-mono-pin rounded-md border border-line bg-surface-alt px-2 py-0.5 text-[11px] font-semibold text-ink-muted">
-              Step {pinVerified ? '2/2' : '1/2'}
-            </span>
-          </div>
-
-          {!pinVerified ? (
-            <form onSubmit={handleCheckPin} className="mt-5 space-y-4">
-              <input
-                type="text"
-                inputMode="numeric"
-                enterKeyHint="go"
-                required
-                maxLength={6}
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="000000"
-                className="font-mono-pin w-full rounded-xl border border-line-strong bg-surface-alt px-4 py-4 text-center text-2xl font-extrabold tracking-[0.35em] text-ink placeholder:tracking-[0.35em] placeholder:text-ink-subtle focus:border-accent focus:outline-none"
-              />
-              {error && (
-                <p className="text-center text-xs font-semibold text-danger-ink">{error}</p>
-              )}
-              <button
-                type="submit"
-                className="min-h-[48px] w-full rounded-xl bg-accent py-3.5 text-sm font-bold text-white hover:bg-accent-hover sm:text-base"
-              >
-                Continue
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleJoin} className="mt-5 space-y-5">
+        <TiltedCard maxTilt={4} className="relative z-10 w-full max-w-md">
+          <div className="card-pop theme-transition rounded-2xl border-2 border-ink bg-surface p-5 sm:p-7 dark:border-line-strong">
+            <div className="flex items-center justify-between border-b-2 border-dashed border-line-strong pb-3.5">
               <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label className="block text-xs font-semibold text-ink-muted uppercase">
-                    Nickname
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPinVerified(false);
-                      setError(null);
-                    }}
-                    className="text-xs font-semibold text-accent-ink hover:underline"
-                  >
-                    Change PIN
-                  </button>
-                </div>
+                <h1 className="font-display text-lg font-extrabold text-ink">
+                  {pinVerified ? 'Build Your Player Badge' : 'Join Live Arena'}
+                </h1>
+                <p className="text-xs text-ink-muted">
+                  {pinVerified
+                    ? `Session PIN ${pin}`
+                    : 'Enter the 6-digit PIN from your host screen.'}
+                </p>
+              </div>
+              <span className="font-mono-pin rounded-lg border border-line bg-surface-alt px-2.5 py-1 text-[11px] font-bold text-ink-muted">
+                {pinVerified ? '2 / 2' : '1 / 2'}
+              </span>
+            </div>
+
+            {!pinVerified ? (
+              <form onSubmit={handleCheckPin} className="mt-5 space-y-4">
                 <input
                   type="text"
-                  enterKeyHint="done"
+                  inputMode="numeric"
+                  enterKeyHint="go"
                   required
-                  maxLength={30}
-                  value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
-                  placeholder="Enter display name"
-                  className="w-full rounded-xl border border-line-strong bg-surface-alt px-3.5 py-3 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                  maxLength={6}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="font-mono-pin w-full rounded-xl border-2 border-line-strong bg-surface-alt px-4 py-4 text-center text-3xl font-extrabold tracking-[0.32em] text-ink placeholder:tracking-[0.32em] placeholder:text-ink-subtle focus:border-accent focus:outline-none"
                 />
-              </div>
-
-              <div>
-                <label className="mb-2 block text-xs font-semibold text-ink-muted uppercase">
-                  Select Icon Badge
-                </label>
-                <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
-                  {AVATAR_PRESETS.map((preset) => {
-                    const selected = avatar === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setAvatar(preset.id)}
-                        title={preset.label}
-                        aria-label={preset.label}
-                        aria-pressed={selected}
-                        className={`flex min-h-[44px] items-center justify-center rounded-xl border p-1.5 transition ${
-                          selected
-                            ? 'border-accent bg-accent-soft ring-2 ring-accent/30'
-                            : 'border-line bg-surface-alt hover:border-line-strong'
-                        }`}
-                      >
-                        <PlayerAvatar avatarId={preset.id} size="sm" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {teams.length > 0 && (
+                {error && (
+                  <p className="text-center text-xs font-bold text-danger-ink">{error}</p>
+                )}
+                <button
+                  type="submit"
+                  className="btn-arcade min-h-[50px] w-full rounded-xl border-2 border-black/15 bg-accent py-3.5 text-base font-extrabold text-white hover:bg-accent-hover"
+                >
+                  Continue
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleJoin} className="mt-5 space-y-5">
                 <div>
-                  <label className="mb-2 block text-xs font-semibold text-ink-muted uppercase">
-                    Select Team
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="block text-xs font-bold text-ink-muted uppercase">
+                      Nickname
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPinVerified(false);
+                        setError(null);
+                      }}
+                      className="text-xs font-bold text-accent-ink hover:underline"
+                    >
+                      Change PIN
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    enterKeyHint="done"
+                    required
+                    maxLength={30}
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    placeholder="Player display name"
+                    className="w-full rounded-xl border-2 border-line-strong bg-surface-alt px-3.5 py-3 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-xs font-bold text-ink-muted uppercase">
+                    Pick Your Icon Badge
                   </label>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {teams.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setSelectedTeamId(t.id)}
-                        className={`min-h-[44px] rounded-lg border p-3 text-left text-sm font-bold transition ${
-                          selectedTeamId === t.id
-                            ? 'border-accent bg-accent-soft text-ink'
-                            : 'border-line bg-surface-alt text-ink-muted'
-                        }`}
-                        style={{ borderLeftWidth: 4, borderLeftColor: t.color }}
-                      >
-                        {t.name}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+                    {AVATAR_PRESETS.map((preset) => {
+                      const selected = avatar === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setAvatar(preset.id)}
+                          title={preset.label}
+                          aria-label={preset.label}
+                          aria-pressed={selected}
+                          className={`flex min-h-[46px] items-center justify-center rounded-xl border-2 p-1.5 transition hover:scale-105 active:scale-95 ${
+                            selected
+                              ? 'border-accent bg-accent-soft ring-2 ring-accent/30'
+                              : 'border-line bg-surface-alt hover:border-line-strong'
+                          }`}
+                        >
+                          <PlayerAvatar avatarId={preset.id} size="sm" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
 
-              {error && (
-                <p className="text-center text-xs font-semibold text-danger-ink">{error}</p>
-              )}
+                {teams.length > 0 && (
+                  <div>
+                    <label className="mb-2 block text-xs font-bold text-ink-muted uppercase">
+                      Select Squad
+                    </label>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {teams.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setSelectedTeamId(t.id)}
+                          className={`min-h-[46px] rounded-xl border-2 p-3 text-left text-sm font-extrabold transition ${
+                            selectedTeamId === t.id
+                              ? 'border-accent bg-accent-soft text-ink'
+                              : 'border-line bg-surface-alt text-ink-muted'
+                          }`}
+                          style={{ borderLeftWidth: 5, borderLeftColor: t.color }}
+                        >
+                          {t.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-              <button
-                type="submit"
-                className="min-h-[48px] w-full rounded-xl bg-success-solid py-3.5 text-sm font-bold text-white hover:bg-success-solid-hover sm:text-base"
-              >
-                Enter Lobby
-              </button>
-            </form>
-          )}
-        </div>
+                {error && (
+                  <p className="text-center text-xs font-bold text-danger-ink">{error}</p>
+                )}
+
+                <button
+                  type="submit"
+                  className="btn-arcade min-h-[52px] w-full rounded-xl border-2 border-black/15 bg-success-solid py-3.5 text-base font-extrabold text-white hover:bg-success-solid-hover"
+                >
+                  Enter Lobby
+                </button>
+              </form>
+            )}
+          </div>
+        </TiltedCard>
       </div>
     );
   }
@@ -487,116 +503,161 @@ export function PlayerGamePage() {
   // 2. WAITING LOBBY / APPROVAL PENDING
   if (state.phase === 'LOBBY' || state.self?.approvalStatus === 'PENDING') {
     return (
-      <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center bg-page p-6 text-center text-ink">
-        <div className="pt-safe absolute top-4 right-4">
+      <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-page p-6 text-center text-ink">
+        <Squares
+          direction="diagonal"
+          speed={0.25}
+          squareSize={50}
+          borderColor="rgba(120, 113, 108, 0.12)"
+          hoverFillColor="rgba(13, 148, 136, 0.16)"
+        />
+        <div className="pt-safe absolute top-4 right-4 z-20">
           <ThemeSelector variant="compact" />
         </div>
-        {!isConnected && (
-          <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-warning-border bg-warning-bg px-3.5 py-1.5 text-xs font-bold text-warning-ink">
-            <WifiOff className="h-3.5 w-3.5" />
-            Reconnecting to live session...
-          </div>
-        )}
 
-        <PlayerAvatar avatarId={state.self?.avatar} size="xl" />
-        <h1 className="mt-4 text-2xl font-extrabold text-ink">{state.self?.nickname}</h1>
-        <p className="mt-1.5 max-w-xs text-sm text-ink-muted">
-          {state.self?.approvalStatus === 'PENDING'
-            ? 'Waiting for the host to approve your entry.'
-            : 'Connected to lobby. Waiting for the host to start the session.'}
-        </p>
-
-        {state.settings.mode === 'TEAM' &&
-          state.teams.length > 0 &&
-          state.self?.approvalStatus === 'APPROVED' && (
-            <div className="mt-6 w-full max-w-sm">
-              <p className="mb-2 text-xs font-bold text-ink-muted uppercase">Switch Team</p>
-              <div className="grid grid-cols-2 gap-2">
-                {state.teams.map((t) => {
-                  const active = state.self?.teamId === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => handleSwitchTeam(t.id)}
-                      className={`min-h-[48px] rounded-xl border p-2.5 text-left text-xs font-bold transition ${
-                        active
-                          ? 'border-accent bg-accent-soft text-ink'
-                          : 'border-line bg-surface text-ink-muted hover:border-line-strong'
-                      }`}
-                      style={{ borderLeftWidth: 4, borderLeftColor: t.color }}
-                    >
-                      <div>{t.name}</div>
-                      <div className="tabular-nums text-[10px] opacity-75">
-                        {t.memberCount} players
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+        <div className="relative z-10 w-full max-w-sm">
+          {!isConnected && (
+            <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-warning-border bg-warning-bg px-3.5 py-1.5 text-xs font-bold text-warning-ink">
+              <WifiOff className="h-3.5 w-3.5" />
+              Reconnecting to live session...
             </div>
           )}
 
-        <div className="font-mono-pin mt-6 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-semibold text-accent-ink">
-          {state.quizTitle} • PIN {state.gamePin}
+          <TiltedCard maxTilt={6}>
+            <div className="card-pop rounded-2xl border-2 border-ink bg-surface p-6 dark:border-line-strong">
+              <div className="flex justify-center">
+                <motion.div
+                  initial={{ scale: 0.85, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: 'spring', stiffness: 300, damping: 18 }}
+                >
+                  <PlayerAvatar avatarId={state.self?.avatar} size="xl" />
+                </motion.div>
+              </div>
+              <span className="font-mono-pin mt-4 inline-block rounded-md border border-success-border bg-success-bg px-2.5 py-0.5 text-[11px] font-bold text-success-ink uppercase">
+                {state.self?.approvalStatus === 'PENDING' ? 'Awaiting Host Approval' : 'Locked In'}
+              </span>
+              <h1 className="font-display mt-2 text-2xl font-extrabold text-ink">
+                {state.self?.nickname}
+              </h1>
+              <p className="mt-1 text-sm text-ink-muted">
+                {state.self?.approvalStatus === 'PENDING'
+                  ? 'The host will approve your entry shortly.'
+                  : 'Spot your name on the host screen. Ready for round 1!'}
+              </p>
+              <div className="font-mono-pin mt-5 rounded-xl border border-line bg-surface-alt px-3.5 py-2 text-xs font-bold text-accent-ink">
+                {state.quizTitle} • PIN {state.gamePin}
+              </div>
+            </div>
+          </TiltedCard>
+
+          {state.settings.mode === 'TEAM' &&
+            state.teams.length > 0 &&
+            state.self?.approvalStatus === 'APPROVED' && (
+              <div className="mt-6">
+                <p className="mb-2 text-xs font-bold text-ink-muted uppercase">Switch Squad</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {state.teams.map((t) => {
+                    const active = state.self?.teamId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => handleSwitchTeam(t.id)}
+                        className={`btn-arcade min-h-[50px] rounded-xl border-2 p-2.5 text-left text-xs font-extrabold transition ${
+                          active
+                            ? 'border-accent bg-accent-soft text-ink'
+                            : 'border-line bg-surface text-ink-muted hover:border-line-strong'
+                        }`}
+                        style={{ borderLeftWidth: 5, borderLeftColor: t.color }}
+                      >
+                        <div>{t.name}</div>
+                        <div className="tabular-nums text-[10px] opacity-75">
+                          {t.memberCount} players
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
         </div>
       </div>
     );
   }
 
-  // 3. COUNTDOWN
+  // 3. COUNTDOWN STAGE
   if (state.phase === 'COUNTDOWN') {
     return (
-      <div className="theme-transition pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center bg-countdown p-6 text-center text-countdown-ink">
-        <p className="font-mono-pin text-xs font-bold tracking-widest text-countdown-sub uppercase sm:text-sm">
-          Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
-        </p>
-        <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Get Ready</h1>
+      <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-countdown p-6 text-center text-countdown-ink">
+        <Squares
+          direction="diagonal"
+          speed={0.85}
+          squareSize={42}
+          borderColor="rgba(251, 191, 36, 0.14)"
+          hoverFillColor="rgba(255, 77, 45, 0.25)"
+        />
+        <div className="relative z-10">
+          <p className="font-mono-pin text-xs font-bold tracking-widest text-countdown-sub uppercase sm:text-sm">
+            Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
+          </p>
+          <h1 className="font-display mt-3 text-4xl font-extrabold tracking-tight sm:text-6xl">
+            <SplitText text="GET READY!" mode="chars" delay={0.035} />
+          </h1>
+        </div>
       </div>
     );
   }
 
-  // 4. LEADERBOARD / FINISHED
+  // 4. LEADERBOARD / FINISHED WITH TOP-3 PODIUM
   if (state.phase === 'LEADERBOARD' || state.phase === 'FINISHED') {
     return (
       <div className="theme-transition pt-safe pb-safe min-h-dvh bg-page px-4 py-6 text-ink">
-        <div className="mx-auto max-w-md space-y-5">
+        <ConfettiBurst active={state.phase === 'FINISHED'} />
+        <div className="mx-auto max-w-lg space-y-5">
           <div className="flex justify-end">
             <ThemeSelector variant="compact" />
           </div>
-          <div className="card-shadow rounded-2xl border border-line bg-surface p-6 text-center">
-            <Trophy className="mx-auto h-9 w-9 text-warning-solid" />
-            <h1 className="mt-2 text-2xl font-extrabold text-ink">
-              {state.phase === 'FINISHED' ? 'Final Results' : 'Standings'}
+
+          <div className="card-pop rounded-2xl border-2 border-ink bg-surface p-5 text-center sm:p-6 dark:border-line-strong">
+            <Trophy className="mx-auto h-9 w-9 text-amber-500" />
+            <h1 className="font-display mt-2 text-2xl font-extrabold text-ink sm:text-3xl">
+              <SplitText text={state.phase === 'FINISHED' ? 'Final Standings' : 'Scoreboard'} />
             </h1>
-            <div className="mt-4 flex justify-center gap-8">
+            <div className="mt-4 flex justify-center gap-8 border-b border-line pb-4">
               <div>
-                <div className="text-[11px] font-semibold text-ink-muted uppercase">Score</div>
+                <div className="text-[11px] font-bold text-ink-muted uppercase">Your Score</div>
                 <div className="font-mono-pin text-2xl font-extrabold text-success-ink">
-                  {state.self?.score ?? 0}
+                  <CountUp to={state.self?.score ?? 0} />
                 </div>
               </div>
               {state.settings.mode !== 'PRACTICE' && (
                 <div>
-                  <div className="text-[11px] font-semibold text-ink-muted uppercase">Rank</div>
+                  <div className="text-[11px] font-bold text-ink-muted uppercase">Rank</div>
                   <div className="font-mono-pin text-2xl font-extrabold text-warning-ink">
                     #{state.self?.rank || '-'}
                   </div>
                 </div>
               )}
             </div>
+
+            {state.leaderboard && state.leaderboard.length > 0 && (
+              <div className="mt-3">
+                <ArcadePodium entries={state.leaderboard} selfId={state.self?.id} />
+              </div>
+            )}
           </div>
 
-          {state.leaderboard && state.leaderboard.length > 0 && (
+          {state.leaderboard && state.leaderboard.length > 3 && (
             <div className="space-y-2">
-              {state.leaderboard.slice(0, 5).map((entry) => {
+              {state.leaderboard.slice(3, 8).map((entry) => {
                 const isSelf = entry.participantId === state.self?.id;
                 return (
                   <div
                     key={entry.participantId}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
+                    className={`flex items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2.5 ${
                       isSelf
-                        ? 'border-accent bg-accent-soft ring-1 ring-accent/30'
+                        ? 'border-accent bg-accent-soft'
                         : 'border-line bg-surface'
                     }`}
                   >
@@ -630,7 +691,7 @@ export function PlayerGamePage() {
                 sessionStorage.removeItem(PLAYER_PIN_KEY);
                 navigate('/');
               }}
-              className="min-h-[48px] w-full rounded-xl bg-accent py-3.5 text-sm font-bold text-white hover:bg-accent-hover"
+              className="btn-arcade min-h-[50px] w-full rounded-xl border-2 border-black/15 bg-accent py-3.5 text-sm font-extrabold text-white hover:bg-accent-hover"
             >
               Return to Home
             </button>
@@ -640,34 +701,41 @@ export function PlayerGamePage() {
     );
   }
 
-  // 5. ANSWER REVEALED / RESULTS
+  // 5. ANSWER REVEALED / RESULTS WITH CONFETTI & COUNTUP
   if (state.phase === 'ANSWER_REVEALED' && state.selfResult) {
     return (
       <div
-        className={`theme-transition pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center p-6 text-center ${
+        className={`theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center p-6 text-center ${
           state.selfResult.isCorrect
-            ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950/90 dark:text-white'
-            : 'bg-red-50 text-red-950 dark:bg-red-950/90 dark:text-white'
+            ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-white'
+            : 'bg-red-50 text-red-950 dark:bg-red-950 dark:text-white'
         }`}
       >
-        {state.selfResult.isCorrect ? (
-          <CheckCircle2 className="h-14 w-14 text-emerald-600 dark:text-emerald-400" />
-        ) : (
-          <XCircle className="h-14 w-14 text-red-600 dark:text-red-400" />
-        )}
-        <h1 className="mt-4 text-3xl font-extrabold">
-          {state.selfResult.isCorrect ? 'Correct' : 'Incorrect'}
+        <ConfettiBurst active={state.selfResult.isCorrect} />
+        <motion.div
+          initial={{ scale: 0.6, rotate: -10 }}
+          animate={{ scale: 1, rotate: 0 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 16 }}
+        >
+          {state.selfResult.isCorrect ? (
+            <CheckCircle2 className="h-16 w-16 text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <XCircle className="h-16 w-16 text-red-600 dark:text-red-400" />
+          )}
+        </motion.div>
+        <h1 className="font-display mt-4 text-3xl font-extrabold sm:text-4xl">
+          <SplitText text={state.selfResult.isCorrect ? 'Spot On!' : 'Not Quite!'} />
         </h1>
-        <p className="font-mono-pin mt-2 text-xl font-bold text-amber-700 dark:text-amber-300">
-          +{state.selfResult.pointsAwarded} pts
+        <p className="font-mono-pin mt-2 text-2xl font-extrabold text-amber-600 dark:text-amber-300">
+          <CountUp to={state.selfResult.pointsAwarded} prefix="+" suffix=" pts" />
         </p>
         {state.selfResult.explanation && (
-          <div className="mt-6 max-w-md rounded-xl border border-line bg-surface p-4 text-sm text-ink">
+          <div className="card-shadow mt-6 max-w-md rounded-xl border-2 border-line bg-surface p-4 text-sm font-medium text-ink">
             {state.selfResult.explanation}
           </div>
         )}
-        <div className="tabular-nums mt-6 text-sm opacity-85">
-          Total Score: <span className="font-bold">{state.self?.score ?? 0}</span>
+        <div className="tabular-nums mt-6 text-sm font-semibold opacity-90">
+          Total Score: <span className="font-extrabold">{state.self?.score ?? 0}</span>
           {state.settings.mode !== 'PRACTICE' && ` • Rank #${state.self?.rank || '-'}`}
         </div>
       </div>
@@ -682,21 +750,27 @@ export function PlayerGamePage() {
   return (
     <div className="theme-transition pb-safe flex min-h-dvh flex-col bg-page text-ink">
       {/* Top Bar */}
-      <header className="theme-transition pt-safe sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-header px-3 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
-        <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-ink">
+      <header className="theme-transition pt-safe sticky top-0 z-30 flex items-center justify-between gap-2 border-b-2 border-line bg-header px-3 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
+        <div className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-ink">
           <PlayerAvatar avatarId={state.self?.avatar} size="xs" />
           <span className="truncate">{state.self?.nickname}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           <ThemeSelector variant="compact" />
           {state.timer.enabled && (
-            <span className="font-mono-pin inline-flex items-center gap-1 rounded-lg border border-warning-border bg-warning-bg px-2.5 py-1 text-xs font-extrabold text-warning-ink sm:text-sm">
+            <span
+              className={`font-mono-pin inline-flex items-center gap-1 rounded-lg border-2 px-2.5 py-1 text-xs font-extrabold sm:text-sm ${
+                seconds <= 5
+                  ? 'animate-pulse border-danger-border bg-danger-bg text-danger-ink'
+                  : 'border-warning-border bg-warning-bg text-warning-ink'
+              }`}
+            >
               <Clock className="h-3.5 w-3.5" />
               {seconds}s
             </span>
           )}
-          <span className="font-mono-pin rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-extrabold text-accent-ink sm:text-sm">
-            {state.self?.score ?? 0} pts
+          <span className="font-mono-pin rounded-lg border border-accent-border bg-accent-soft px-2.5 py-1 text-xs font-extrabold text-accent-ink sm:text-sm">
+            <CountUp to={state.self?.score ?? 0} suffix=" pts" />
           </span>
         </div>
       </header>
@@ -709,7 +783,7 @@ export function PlayerGamePage() {
       )}
 
       {state.timer.enabled && (
-        <div className="h-1.5 w-full bg-surface-alt">
+        <div className="h-2 w-full bg-surface-alt">
           <div
             className={`h-full transition-all duration-100 ${timerBarColor}`}
             style={{ width: `${progress * 100}%` }}
@@ -719,14 +793,14 @@ export function PlayerGamePage() {
 
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center p-4 sm:p-6">
         {error && (
-          <div className="mb-4 rounded-lg border border-danger-border bg-danger-bg px-4 py-2.5 text-center text-xs font-semibold text-danger-ink">
+          <div className="mb-4 rounded-xl border-2 border-danger-border bg-danger-bg px-4 py-2.5 text-center text-xs font-bold text-danger-ink">
             {error}
           </div>
         )}
 
         {state.phase === 'PAUSED' ? (
-          <div className="rounded-2xl border border-warning-border bg-warning-bg p-8 text-center">
-            <h2 className="text-xl font-extrabold text-warning-ink sm:text-2xl">
+          <div className="card-pop rounded-2xl border-2 border-warning-border bg-warning-bg p-8 text-center">
+            <h2 className="font-display text-2xl font-extrabold text-warning-ink">
               Session Paused
             </h2>
             <p className="mt-2 text-sm text-ink-muted">
@@ -734,29 +808,33 @@ export function PlayerGamePage() {
             </p>
           </div>
         ) : state.selfAnswered || state.phase === 'QUESTION_ENDED' ? (
-          <div className="card-shadow rounded-2xl border border-line bg-surface p-8 text-center">
-            <h2 className="text-xl font-extrabold text-ink sm:text-2xl">
-              {state.selfAnswered ? 'Answer Submitted' : 'Time Expired'}
+          <motion.div
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-pop rounded-2xl border-2 border-ink bg-surface p-8 text-center dark:border-line-strong"
+          >
+            <h2 className="font-display text-2xl font-extrabold text-ink">
+              {state.selfAnswered ? 'Answer Locked In!' : 'Time Up!'}
             </h2>
             <p className="mt-2 text-sm text-ink-muted">
-              Waiting for the host to reveal the answer.
+              Waiting for the host to reveal the answer...
             </p>
-          </div>
+          </motion.div>
         ) : (
           q && (
             <div className="space-y-5 sm:space-y-6">
               <div>
-                <span className="font-mono-pin text-xs font-bold text-accent-ink uppercase">
+                <span className="font-mono-pin inline-block rounded-md bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-ink uppercase">
                   Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
                 </span>
-                <h2 className="mt-2 text-lg font-extrabold text-ink sm:text-2xl lg:text-3xl">
+                <h2 className="font-display mt-3 text-xl font-extrabold text-ink sm:text-2xl lg:text-3xl">
                   {q.title}
                 </h2>
                 {q.mediaUrl && q.mediaType === 'IMAGE' && (
                   <img
                     src={resolveMediaUrl(q.mediaUrl)}
                     alt="Question"
-                    className="mt-4 max-h-56 w-full rounded-xl object-contain"
+                    className="mt-4 max-h-56 w-full rounded-xl border border-line object-contain"
                   />
                 )}
                 {q.mediaUrl && q.mediaType === 'VIDEO' && (
@@ -764,7 +842,7 @@ export function PlayerGamePage() {
                     src={resolveMediaUrl(q.mediaUrl)}
                     controls
                     playsInline
-                    className="mt-4 max-h-60 w-full rounded-xl bg-black object-contain"
+                    className="mt-4 max-h-60 w-full rounded-xl border border-line bg-black object-contain"
                   />
                 )}
               </div>
@@ -784,15 +862,15 @@ export function PlayerGamePage() {
                     value={textAnswer}
                     onChange={(e) => setTextAnswer(e.target.value)}
                     placeholder="Type your answer..."
-                    className="w-full rounded-xl border border-line-strong bg-surface px-4 py-4 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                    className="w-full rounded-xl border-2 border-line-strong bg-surface px-4 py-4 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-success-solid py-4 text-sm font-bold text-white hover:bg-success-solid-hover disabled:opacity-50 sm:text-base"
+                    className="btn-arcade flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid py-4 text-base font-extrabold text-white hover:bg-success-solid-hover disabled:opacity-50"
                   >
                     <Send className="h-4 w-4" />
-                    {submitting ? 'Submitting...' : 'Submit Answer'}
+                    {submitting ? 'Submitting...' : 'Lock In Answer'}
                   </button>
                 </form>
               ) : q.type === 'MCQ_MULTI' ? (
@@ -812,14 +890,14 @@ export function PlayerGamePage() {
                                 : [...prev, opt.id]
                             )
                           }
-                          className={`flex min-h-[64px] items-center gap-3 rounded-xl p-4 text-left text-base font-bold text-white transition active:scale-[0.98] sm:min-h-[76px] sm:p-5 ${
+                          className={`btn-arcade flex min-h-[68px] items-center gap-3 rounded-xl border-2 border-black/20 p-4 text-left text-base font-extrabold text-white sm:min-h-[80px] sm:p-5 ${
                             active
-                              ? 'ring-3 ring-ink ring-offset-2 ring-offset-page'
-                              : 'opacity-92 hover:opacity-100'
+                              ? 'ring-4 ring-ink ring-offset-2 ring-offset-page'
+                              : 'opacity-95 hover:opacity-100'
                           }`}
                           style={{ backgroundColor: opt.color }}
                         >
-                          <span className="font-mono-pin flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-black/25 text-xs font-bold">
+                          <span className="font-mono-pin flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/25 text-sm font-bold">
                             {OPTION_LABELS[idx] ?? idx + 1}
                           </span>
                           <span>{opt.text}</span>
@@ -831,11 +909,11 @@ export function PlayerGamePage() {
                     type="button"
                     disabled={selectedOptionIds.length === 0 || submitting}
                     onClick={() => submitAnswer(selectedOptionIds)}
-                    className="min-h-[52px] w-full rounded-xl bg-accent py-4 text-sm font-bold text-white hover:bg-accent-hover disabled:opacity-40 sm:text-base"
+                    className="btn-arcade min-h-[54px] w-full rounded-xl border-2 border-black/15 bg-accent py-4 text-base font-extrabold text-white hover:bg-accent-hover disabled:opacity-40"
                   >
                     {submitting
                       ? 'Submitting...'
-                      : `Submit Selected (${selectedOptionIds.length})`}
+                      : `Lock In Selected (${selectedOptionIds.length})`}
                   </button>
                 </div>
               ) : (
@@ -846,10 +924,10 @@ export function PlayerGamePage() {
                       type="button"
                       disabled={submitting}
                       onClick={() => submitAnswer([opt.id])}
-                      className="flex min-h-[66px] items-center gap-3 rounded-xl p-4 text-left text-base font-bold text-white transition active:scale-[0.98] disabled:opacity-60 sm:min-h-[84px] sm:p-5 sm:text-lg"
+                      className="btn-arcade flex min-h-[70px] items-center gap-3.5 rounded-xl border-2 border-black/20 p-4 text-left text-base font-extrabold text-white disabled:opacity-60 sm:min-h-[88px] sm:p-5 sm:text-lg"
                       style={{ backgroundColor: opt.color }}
                     >
-                      <span className="font-mono-pin flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-black/25 text-sm font-bold">
+                      <span className="font-mono-pin flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black/25 text-sm font-bold">
                         {OPTION_LABELS[idx] ?? idx + 1}
                       </span>
                       <span>{opt.text}</span>
