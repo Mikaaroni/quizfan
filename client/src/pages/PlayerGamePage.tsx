@@ -5,17 +5,18 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
   CheckCircle2,
   Clock,
-  Crown,
+  Crosshair,
   Dices,
   Flame,
+  Megaphone,
+  MessageCircle,
   RefreshCw,
   Send,
-  ThumbsUp,
+  Swords,
   Trophy,
   Users,
   WifiOff,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import {
   AVATAR_PRESETS,
@@ -24,7 +25,7 @@ import {
   REALTIME_EVENT_NAME,
   type GameStateSyncPayload,
   type LeaderboardEntryDTO,
-  type LobbyReactionKind,
+  type LobbyActionKind,
   type RealtimeSessionEvent,
   type TeamDTO,
 } from '@quiz-platform/shared';
@@ -41,29 +42,37 @@ import { SplitText } from '../components/reactbits/SplitText';
 import { TiltedCard } from '../components/reactbits/TiltedCard';
 import { CountUp } from '../components/reactbits/CountUp';
 import { ConfettiBurst } from '../components/reactbits/ConfettiBurst';
+import {
+  FlyingProjectileLayer,
+  getLobbyActionMeta,
+  LOBBY_ACTIONS,
+  LobbyActionIcon,
+  LobbyImpactOverlay,
+  type ActiveFlight,
+} from '../components/LobbyArenaFX';
 
 const PLAYER_TOKEN_KEY = 'quizfan_participant_token';
 const PLAYER_PIN_KEY = 'quizfan_participant_pin';
 
 const PRESET_BY_ID = new Map(AVATAR_PRESETS.map((p) => [p.id, p]));
 
-const LOBBY_REACTIONS: Array<{
-  kind: LobbyReactionKind;
-  label: string;
-  icon: typeof Zap;
-  colorClass: string;
-}> = [
-  { kind: 'hype', label: 'Hype', icon: Zap, colorClass: 'bg-amber-400/20 text-amber-700 border-amber-400/50 dark:text-amber-300' },
-  { kind: 'fire', label: 'Fire', icon: Flame, colorClass: 'bg-accent-soft text-accent-ink border-accent-border' },
-  { kind: 'crown', label: 'Ready', icon: Crown, colorClass: 'bg-blue-500/15 text-blue-700 border-blue-400/50 dark:text-blue-300' },
-  { kind: 'clap', label: 'Bravo', icon: ThumbsUp, colorClass: 'bg-success-bg text-success-ink border-success-border' },
-];
-
-interface FloatingReaction {
+interface PlayerFeedItem {
   id: string;
-  nickname: string;
-  reaction: LobbyReactionKind;
-  xPercent: number;
+  kind: 'host_msg' | 'player_msg' | 'action';
+  senderName: string;
+  text: string;
+  action?: LobbyActionKind;
+}
+
+interface PlayerSpeechBubble {
+  id: string;
+  text: string;
+}
+
+interface PlayerHitState {
+  id: string;
+  action: LobbyActionKind;
+  fromName: string;
 }
 
 function TopTenBoard({
@@ -203,22 +212,146 @@ export function PlayerGamePage() {
   const [submitting, setSubmitting] = useState(false);
   const [isConnected, setIsConnected] = useState(true);
   const [showAvatarDrawer, setShowAvatarDrawer] = useState(false);
-  const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
+
+  // Live lobby messaging & avatar battle state
+  const [chatInput, setChatInput] = useState('');
+  const [hostAnnouncement, setHostAnnouncement] = useState<{ id: string; text: string } | null>(
+    null
+  );
+  const [roomFeed, setRoomFeed] = useState<PlayerFeedItem[]>([]);
+  const [speechBubbles, setSpeechBubbles] = useState<Record<string, PlayerSpeechBubble>>({});
+  const [selectedAction, setSelectedAction] = useState<LobbyActionKind>('durian');
+  const [activeFlights, setActiveFlights] = useState<ActiveFlight[]>([]);
+  const [hitStates, setHitStates] = useState<Record<string, PlayerHitState>>({});
+  const [attackingIds, setAttackingIds] = useState<Set<string>>(new Set());
+  const [lastActionAt, setLastActionAt] = useState(0);
 
   const reconcileTimerRef = useRef<number | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const arenaGridRef = useRef<HTMLDivElement | null>(null);
+  const playerCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const phaseRef = useRef<string | undefined>(undefined);
+  const sfxAllowedRef = useRef<boolean>(true);
   phaseRef.current = state?.phase;
+  sfxAllowedRef.current = Boolean(state?.settings.sfxEnabled && !state?.self?.isMuted);
 
   const { seconds, progress } = useSyncedTimer(state?.timer);
 
-  const pushFloatingReaction = useCallback(
-    (item: { id: string; nickname: string; reaction: LobbyReactionKind }) => {
-      const xPercent = 12 + Math.random() * 76;
-      setFloatingReactions((prev) => [...prev.slice(-14), { ...item, xPercent }]);
+  const handleIncomingLobbyMessage = useCallback(
+    (msg: {
+      id: string;
+      senderId: string;
+      senderName: string;
+      senderRole: 'host' | 'player';
+      text: string;
+    }) => {
+      soundEngine.playMessage(sfxAllowedRef.current);
+      if (msg.senderRole === 'host') {
+        setHostAnnouncement({ id: msg.id, text: msg.text });
+        setRoomFeed((prev) => [
+          ...prev.slice(-7),
+          { id: msg.id, kind: 'host_msg', senderName: 'Host', text: msg.text },
+        ]);
+      } else {
+        setSpeechBubbles((prev) => ({
+          ...prev,
+          [msg.senderId]: { id: msg.id, text: msg.text },
+        }));
+        setRoomFeed((prev) => [
+          ...prev.slice(-7),
+          { id: msg.id, kind: 'player_msg', senderName: msg.senderName, text: msg.text },
+        ]);
+        window.setTimeout(() => {
+          setSpeechBubbles((prev) => {
+            if (prev[msg.senderId]?.id !== msg.id) return prev;
+            const copy = { ...prev };
+            delete copy[msg.senderId];
+            return copy;
+          });
+        }, 5000);
+      }
+    },
+    []
+  );
+
+  const handleIncomingLobbyAction = useCallback(
+    (payload: {
+      id: string;
+      fromId: string;
+      fromName: string;
+      toId: string;
+      toName: string;
+      action: LobbyActionKind;
+    }) => {
+      const meta = getLobbyActionMeta(payload.action);
+      soundEngine.playLobbyAction(payload.action, sfxAllowedRef.current);
+
+      setRoomFeed((prev) => [
+        ...prev.slice(-7),
+        {
+          id: payload.id,
+          kind: 'action',
+          senderName: payload.fromName,
+          text: `${meta.verb} ${payload.toName}!`,
+          action: payload.action,
+        },
+      ]);
+
+      setAttackingIds((prev) => {
+        const next = new Set(prev);
+        next.add(payload.fromId);
+        return next;
+      });
       window.setTimeout(() => {
-        setFloatingReactions((prev) => prev.filter((r) => r.id !== item.id));
-      }, 2200);
+        setAttackingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(payload.fromId);
+          return next;
+        });
+      }, 420);
+
+      const container = arenaGridRef.current;
+      const fromEl = playerCardRefs.current[payload.fromId];
+      const toEl = playerCardRefs.current[payload.toId];
+      const flightDurationMs =
+        payload.action === 'laser' ? 320 : payload.action === 'claw' ? 350 : 520;
+
+      if (container && fromEl && toEl) {
+        const cRect = container.getBoundingClientRect();
+        const fRect = fromEl.getBoundingClientRect();
+        const tRect = toEl.getBoundingClientRect();
+        const flight: ActiveFlight = {
+          id: payload.id,
+          action: payload.action,
+          fromX: fRect.left - cRect.left + fRect.width / 2,
+          fromY: fRect.top - cRect.top + fRect.height / 2,
+          toX: tRect.left - cRect.left + tRect.width / 2,
+          toY: tRect.top - cRect.top + tRect.height / 2,
+        };
+        setActiveFlights((prev) => [...prev.slice(-5), flight]);
+        window.setTimeout(() => {
+          setActiveFlights((prev) => prev.filter((item) => item.id !== payload.id));
+        }, flightDurationMs + 140);
+      }
+
+      window.setTimeout(() => {
+        setHitStates((prev) => ({
+          ...prev,
+          [payload.toId]: {
+            id: payload.id,
+            action: payload.action,
+            fromName: payload.fromName,
+          },
+        }));
+        window.setTimeout(() => {
+          setHitStates((prev) => {
+            if (prev[payload.toId]?.id !== payload.id) return prev;
+            const copy = { ...prev };
+            delete copy[payload.toId];
+            return copy;
+          });
+        }, 1450);
+      }, Math.max(160, flightDurationMs - 90));
     },
     []
   );
@@ -331,12 +464,10 @@ export function PlayerGamePage() {
           setKickedMsg(evt.reason);
         } else if (evt.type === 'player_approval' && evt.participantId === selfId) {
           if (evt.approved) fetchPlayerState(participantToken);
-        } else if (evt.type === 'lobby_reaction') {
-          pushFloatingReaction({
-            id: evt.id,
-            nickname: evt.nickname,
-            reaction: evt.reaction,
-          });
+        } else if (evt.type === 'lobby_message') {
+          handleIncomingLobbyMessage(evt);
+        } else if (evt.type === 'lobby_action') {
+          handleIncomingLobbyAction(evt);
         } else if (evt.type === 'participants_changed') {
           if (phaseRef.current === 'LOBBY') {
             fetchPlayerState(participantToken);
@@ -362,7 +493,14 @@ export function PlayerGamePage() {
       channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [state?.sessionId, state?.self?.id, participantToken, fetchPlayerState, pushFloatingReaction]);
+  }, [
+    state?.sessionId,
+    state?.self?.id,
+    participantToken,
+    fetchPlayerState,
+    handleIncomingLobbyMessage,
+    handleIncomingLobbyAction,
+  ]);
 
   // Auto-reconcile COUNTDOWN & timer expiry smoothly
   useEffect(() => {
@@ -508,25 +646,63 @@ export function PlayerGamePage() {
     }
   };
 
-  const sendLobbyReaction = (reaction: LobbyReactionKind) => {
-    if (!state?.self) return;
+  const sendPlayerChatMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!state?.self || state.self.isMuted) return;
+    const trimmed = chatInput.trim().slice(0, 80);
+    if (!trimmed) return;
     const payload: RealtimeSessionEvent = {
-      type: 'lobby_reaction',
+      type: 'lobby_message',
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      participantId: state.self.id,
-      nickname: state.self.nickname,
-      reaction,
+      senderId: state.self.id,
+      senderName: state.self.nickname,
+      senderRole: 'player',
+      avatar: state.self.avatar,
+      text: trimmed,
+      sentAt: Date.now(),
     };
-    pushFloatingReaction({
-      id: payload.id,
-      nickname: payload.nickname,
-      reaction: payload.reaction,
-    });
-    channelRef.current?.send({
-      type: 'broadcast',
-      event: REALTIME_EVENT_NAME,
-      payload,
-    });
+    handleIncomingLobbyMessage(payload);
+    setChatInput('');
+    channelRef.current
+      ?.send({
+        type: 'broadcast',
+        event: REALTIME_EVENT_NAME,
+        payload,
+      })
+      .catch(() => {});
+  };
+
+  const fireActionAtPlayer = (target: { id: string; nickname: string }) => {
+    if (!state?.self || target.id === state.self.id) return;
+    const now = Date.now();
+    if (now - lastActionAt < 450) return; // gentle anti-spam cooldown
+    setLastActionAt(now);
+
+    const payload: RealtimeSessionEvent = {
+      type: 'lobby_action',
+      id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+      fromId: state.self.id,
+      fromName: state.self.nickname,
+      toId: target.id,
+      toName: target.nickname,
+      action: selectedAction,
+    };
+    handleIncomingLobbyAction(payload);
+    channelRef.current
+      ?.send({
+        type: 'broadcast',
+        event: REALTIME_EVENT_NAME,
+        payload,
+      })
+      .catch(() => {});
+  };
+
+  const fireActionAtRandom = () => {
+    if (!state?.self) return;
+    const targets = (state.lobbyPlayers ?? []).filter((lp) => lp.id !== state.self!.id);
+    if (targets.length === 0) return;
+    const target = targets[Math.floor(Math.random() * targets.length)];
+    fireActionAtPlayer(target);
   };
 
   const randomizeAvatar = () => {
@@ -565,7 +741,7 @@ export function PlayerGamePage() {
 
   if (kickedMsg) {
     return (
-      <div className="theme-transition pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center bg-page p-6 text-center text-ink">
+      <div className="theme-transition flex min-h-dvh flex-col items-center justify-center bg-page px-6 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] text-center text-ink">
         <XCircle className="h-14 w-14 text-danger-ink" />
         <h1 className="font-display mt-4 text-2xl font-extrabold">{kickedMsg}</h1>
         <button
@@ -586,7 +762,7 @@ export function PlayerGamePage() {
     const activePreset = PRESET_BY_ID.get(avatar) ?? AVATAR_PRESETS[0];
 
     return (
-      <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-page px-4 py-12 text-ink">
+      <div className="theme-transition relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-page px-4 pt-[calc(env(safe-area-inset-top,0px)+3rem)] pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] text-ink">
         <Squares
           direction="diagonal"
           speed={0.28}
@@ -779,6 +955,9 @@ export function PlayerGamePage() {
   if (state.phase === 'LOBBY' || state.self?.approvalStatus === 'PENDING') {
     const selfPreset = PRESET_BY_ID.get(state.self?.avatar || 'shield') ?? AVATAR_PRESETS[0];
     const lobbyPlayers = state.lobbyPlayers ?? [];
+    const otherPlayersCount = lobbyPlayers.filter((lp) => lp.id !== state.self?.id).length;
+    const selfHit = state.self?.id ? hitStates[state.self.id] : undefined;
+    const selfBubble = state.self?.id ? speechBubbles[state.self.id] : undefined;
 
     return (
       <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col overflow-hidden bg-page text-ink">
@@ -789,31 +968,6 @@ export function PlayerGamePage() {
           borderColor="rgba(120, 113, 108, 0.12)"
           hoverFillColor="rgba(13, 148, 136, 0.15)"
         />
-
-        {/* Floating Live Hype Reaction Bursts */}
-        <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden" aria-hidden="true">
-          <AnimatePresence>
-            {floatingReactions.map((item) => {
-              const meta =
-                LOBBY_REACTIONS.find((r) => r.kind === item.reaction) ?? LOBBY_REACTIONS[0];
-              const Icon = meta.icon;
-              return (
-                <motion.div
-                  key={item.id}
-                  initial={{ opacity: 0, y: 20, scale: 0.7 }}
-                  animate={{ opacity: [0, 1, 1, 0], y: -220, scale: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 2.1, ease: 'easeOut' }}
-                  style={{ left: `${item.xPercent}%`, bottom: '18%' }}
-                  className={`absolute -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1.5 text-xs font-extrabold shadow-md ${meta.colorClass} bg-surface`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{item.nickname}</span>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </div>
 
         {/* Compact Lobby Header */}
         <header className="relative z-20 border-b-2 border-line bg-header px-4 py-3 backdrop-blur-md sm:px-6">
@@ -843,12 +997,73 @@ export function PlayerGamePage() {
           </div>
         )}
 
-        <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-6 sm:px-6 sm:py-8">
+        <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-4 px-4 py-6 sm:px-6 sm:py-8">
+          {/* Live Host Announcement Banner */}
+          <AnimatePresence>
+            {hostAnnouncement && (
+              <motion.div
+                key={hostAnnouncement.id}
+                initial={{ opacity: 0, y: -14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="flex items-center gap-3 rounded-2xl border-2 border-accent bg-accent-soft px-4 py-3 shadow-md"
+              >
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white">
+                  <Megaphone className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black tracking-wider text-accent-ink uppercase">
+                    Message from Host
+                  </span>
+                  <p className="text-sm font-extrabold text-ink sm:text-base">
+                    {hostAnnouncement.text}
+                  </p>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           <div className="grid items-start gap-6 lg:grid-cols-12">
             {/* Left: Your Interactive Player Pass + Live Customizer */}
             <div className="space-y-4 lg:col-span-5">
               <TiltedCard maxTilt={5}>
-                <div className="card-pop rounded-2xl border-2 border-ink bg-surface p-6 text-center dark:border-line-strong">
+                <motion.div
+                  animate={
+                    selfHit
+                      ? { x: [0, -8, 8, -6, 6, 0], rotate: [0, -3, 3, -2, 0] }
+                      : { x: 0, rotate: 0 }
+                  }
+                  transition={{ duration: 0.45 }}
+                  className={`card-pop relative rounded-2xl border-2 bg-surface p-6 text-center ${
+                    selfHit ? 'border-danger-solid' : 'border-ink dark:border-line-strong'
+                  }`}
+                >
+                  {/* Impact overlay when another player hits YOU */}
+                  <AnimatePresence>
+                    {selfHit && (
+                      <LobbyImpactOverlay
+                        key={selfHit.id}
+                        action={selfHit.action}
+                        fromName={selfHit.fromName}
+                      />
+                    )}
+                  </AnimatePresence>
+
+                  {/* Your own comic speech bubble */}
+                  <AnimatePresence>
+                    {selfBubble && (
+                      <motion.div
+                        key={selfBubble.id}
+                        initial={{ opacity: 0, y: 8, scale: 0.85 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        className="mb-3 inline-block max-w-full rounded-xl border-2 border-accent bg-accent-soft px-3 py-1.5 text-xs font-extrabold text-ink"
+                      >
+                        &ldquo;{selfBubble.text}&rdquo;
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
                   <div className="flex justify-center">
                     <motion.div
                       key={state.self?.avatar}
@@ -902,7 +1117,7 @@ export function PlayerGamePage() {
                       ))}
                     </div>
                   )}
-                </div>
+                </motion.div>
               </TiltedCard>
 
               {/* Squad Switcher in TEAM mode */}
@@ -940,7 +1155,7 @@ export function PlayerGamePage() {
                 )}
             </div>
 
-            {/* Right: Live Room Roster Wall + Real-Time Hype Reaction Bar */}
+            {/* Right: Live Interactive Arena Wall + Avatar Props + Room Chat */}
             <div className="space-y-4 lg:col-span-7">
               <div className="card-shadow rounded-2xl border-2 border-line bg-surface p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3.5">
@@ -950,9 +1165,17 @@ export function PlayerGamePage() {
                       Players in the Arena
                     </h2>
                   </div>
-                  <span className="font-mono-pin rounded-lg border border-line bg-surface-alt px-2.5 py-1 text-xs font-extrabold text-ink">
-                    <CountUp to={Math.max(1, lobbyPlayers.length)} /> joined
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {otherPlayersCount > 0 && state.self?.approvalStatus === 'APPROVED' && (
+                      <span className="hidden items-center gap-1 text-[11px] font-bold text-accent-ink sm:inline-flex">
+                        <Crosshair className="h-3.5 w-3.5" />
+                        Tap a player to throw!
+                      </span>
+                    )}
+                    <span className="font-mono-pin rounded-lg border border-line bg-surface-alt px-2.5 py-1 text-xs font-extrabold text-ink">
+                      <CountUp to={Math.max(1, lobbyPlayers.length)} /> joined
+                    </span>
+                  </div>
                 </div>
 
                 {lobbyPlayers.length === 0 ? (
@@ -960,66 +1183,194 @@ export function PlayerGamePage() {
                     You&apos;re the first one here! Waiting for others to join...
                   </p>
                 ) : (
-                  <div className="mt-4 grid max-h-[340px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                  <div
+                    ref={arenaGridRef}
+                    className="relative mt-4 grid max-h-[340px] grid-cols-2 gap-2.5 overflow-y-auto pt-4 pr-1 sm:grid-cols-3"
+                  >
+                    <FlyingProjectileLayer flights={activeFlights} />
+
                     {lobbyPlayers.map((lp, idx) => {
                       const isSelf = lp.id === state.self?.id;
                       const lpPreset = PRESET_BY_ID.get(lp.avatar);
+                      const hit = hitStates[lp.id];
+                      const bubble = speechBubbles[lp.id];
+                      const isAttacker = attackingIds.has(lp.id);
+                      const canTarget = !isSelf && state.self?.approvalStatus === 'APPROVED';
+
                       return (
-                        <motion.div
+                        <motion.button
                           key={lp.id}
+                          ref={(el) => {
+                            playerCardRefs.current[lp.id] = el;
+                          }}
+                          type="button"
+                          disabled={!canTarget}
+                          onClick={() => canTarget && fireActionAtPlayer(lp)}
                           initial={{ opacity: 0, scale: 0.85, y: 8 }}
-                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          animate={
+                            hit
+                              ? {
+                                  opacity: 1,
+                                  scale: [1, 0.92, 1.04, 1],
+                                  x: [0, -6, 6, -4, 4, 0],
+                                }
+                              : isAttacker
+                                ? { opacity: 1, scale: 1.06, y: -4 }
+                                : { opacity: 1, scale: 1, x: 0, y: 0 }
+                          }
                           transition={{
                             type: 'spring',
-                            stiffness: 320,
+                            stiffness: 340,
                             damping: 22,
-                            delay: Math.min(idx * 0.03, 0.3),
+                            delay: Math.min(idx * 0.02, 0.2),
                           }}
-                          className={`flex items-center gap-2.5 rounded-xl border-2 p-2.5 ${
-                            isSelf
-                              ? 'border-accent bg-accent-soft'
-                              : 'border-line bg-surface-alt'
+                          className={`group relative flex items-center gap-2.5 rounded-xl border-2 p-2.5 text-left transition ${
+                            hit
+                              ? 'border-danger-solid bg-danger-bg/40'
+                              : isSelf
+                                ? 'border-accent bg-accent-soft'
+                                : canTarget
+                                  ? 'cursor-pointer border-line bg-surface-alt hover:border-accent hover:bg-accent-soft/40 active:scale-95'
+                                  : 'border-line bg-surface-alt'
                           }`}
                         >
+                          {/* Comic speech bubble */}
+                          <AnimatePresence>
+                            {bubble && (
+                              <motion.div
+                                key={bubble.id}
+                                initial={{ opacity: 0, y: 6, scale: 0.85 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: -4 }}
+                                className="pointer-events-none absolute -top-8 left-1/2 z-30 w-max max-w-[140px] -translate-x-1/2 truncate rounded-lg border-2 border-ink bg-surface px-2 py-0.5 text-[10px] font-extrabold text-ink shadow-md dark:border-accent"
+                              >
+                                {bubble.text}
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+
+                          {/* Impact overlay */}
+                          <AnimatePresence>
+                            {hit && (
+                              <LobbyImpactOverlay
+                                key={hit.id}
+                                action={hit.action}
+                                fromName={hit.fromName}
+                              />
+                            )}
+                          </AnimatePresence>
+
                           <PlayerAvatar avatarId={lp.avatar} size="sm" />
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1">
-                              <span className="truncate text-xs font-extrabold text-ink sm:text-sm">
-                                {lp.nickname}
-                              </span>
+                            <div className="truncate text-xs font-extrabold text-ink sm:text-sm">
+                              {lp.nickname}
                             </div>
                             <div className="truncate text-[10px] font-semibold text-ink-muted">
-                              {isSelf ? 'You' : lpPreset?.label ?? 'Player'}
+                              {isSelf
+                                ? 'You'
+                                : canTarget
+                                  ? `Tap to ${getLobbyActionMeta(selectedAction).label}!`
+                                  : lpPreset?.label ?? 'Player'}
                             </div>
                           </div>
-                        </motion.div>
+                        </motion.button>
                       );
                     })}
                   </div>
                 )}
 
-                {/* Live Hype Reaction Bar */}
+                {/* Avatar Battle Arsenal (Durian, Watermelon, Laser, Claw, Pie, Splash) */}
                 {state.self?.approvalStatus === 'APPROVED' && (
-                  <div className="mt-5 border-t border-line pt-4">
-                    <p className="mb-2 text-[11px] font-bold tracking-wider text-ink-muted uppercase">
-                      Send Live Hype to the Room
-                    </p>
-                    <div className="grid grid-cols-4 gap-2">
-                      {LOBBY_REACTIONS.map((item) => {
-                        const Icon = item.icon;
+                  <div className="mt-5 space-y-3 border-t border-line pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-ink-muted uppercase">
+                        <Swords className="h-3.5 w-3.5 text-accent-ink" />
+                        Lobby Arena Moves (Pick &amp; Tap a Player)
+                      </p>
+                      {otherPlayersCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={fireActionAtRandom}
+                          className="inline-flex items-center gap-1 rounded-lg border border-accent-border bg-accent-soft px-2.5 py-1 text-[11px] font-extrabold text-accent-ink transition hover:bg-accent hover:text-white"
+                        >
+                          <LobbyActionIcon action={selectedAction} size={14} />
+                          Throw Random
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                      {LOBBY_ACTIONS.map((item) => {
+                        const active = selectedAction === item.id;
                         return (
                           <button
-                            key={item.kind}
+                            key={item.id}
                             type="button"
-                            onClick={() => sendLobbyReaction(item.kind)}
-                            className={`btn-arcade flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-2 text-xs font-extrabold ${item.colorClass}`}
+                            onClick={() => setSelectedAction(item.id)}
+                            className={`flex min-h-[46px] flex-col items-center justify-center gap-1 rounded-xl border-2 px-1.5 py-2 text-[11px] font-extrabold transition ${
+                              active
+                                ? 'border-accent bg-accent-soft text-ink ring-2 ring-accent/25'
+                                : 'border-line bg-surface-alt text-ink-muted hover:border-line-strong hover:text-ink'
+                            }`}
                           >
-                            <Icon className="h-4 w-4 shrink-0" />
-                            <span className="hidden sm:inline">{item.label}</span>
+                            <LobbyActionIcon action={item.id} size={22} />
+                            <span>{item.label}</span>
                           </button>
                         );
                       })}
                     </div>
+
+                    {/* Live Room Chat Composer */}
+                    <form
+                      onSubmit={sendPlayerChatMessage}
+                      className="flex items-center gap-2 rounded-xl border-2 border-line-strong bg-surface-alt p-1.5 focus-within:border-accent"
+                    >
+                      <MessageCircle className="ml-2 h-4 w-4 shrink-0 text-ink-muted" />
+                      <input
+                        type="text"
+                        maxLength={80}
+                        disabled={state.self.isMuted}
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder={
+                          state.self.isMuted
+                            ? 'You are muted by the host'
+                            : 'Say something to the room...'
+                        }
+                        className="w-full bg-transparent px-1 py-1.5 text-sm font-semibold text-ink placeholder:text-ink-subtle focus:outline-none disabled:opacity-50"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!chatInput.trim() || state.self.isMuted}
+                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-accent px-3.5 text-xs font-extrabold text-white transition hover:bg-accent-hover disabled:opacity-40"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        Send
+                      </button>
+                    </form>
+
+                    {/* Compact Live Room Feed */}
+                    {roomFeed.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {roomFeed.slice(-4).map((item) => (
+                          <span
+                            key={item.id}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                              item.kind === 'host_msg'
+                                ? 'border-accent-border bg-accent-soft text-accent-ink'
+                                : 'border-line bg-surface-alt text-ink'
+                            }`}
+                          >
+                            {item.action && <LobbyActionIcon action={item.action} size={14} />}
+                            {item.kind === 'host_msg' && <Megaphone className="h-3 w-3" />}
+                            <span className="font-extrabold">{item.senderName}</span>
+                            <span className="text-ink-muted">
+                              {item.kind === 'action' ? item.text : `: "${item.text}"`}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1037,7 +1388,7 @@ export function PlayerGamePage() {
   // 3. COUNTDOWN STAGE
   if (state.phase === 'COUNTDOWN') {
     return (
-      <div className="theme-transition pt-safe pb-safe relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-countdown p-6 text-center text-countdown-ink">
+      <div className="theme-transition relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-countdown px-6 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] text-center text-countdown-ink">
         <Squares
           direction="diagonal"
           speed={0.85}
@@ -1060,7 +1411,7 @@ export function PlayerGamePage() {
   // 4. LEADERBOARD / FINISHED WITH TOP-3 PODIUM + FULL TOP 10
   if (state.phase === 'LEADERBOARD' || state.phase === 'FINISHED') {
     return (
-      <div className="theme-transition pt-safe pb-safe min-h-dvh bg-page px-4 py-6 text-ink">
+      <div className="theme-transition min-h-dvh bg-page px-4 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] text-ink">
         <ConfettiBurst active={state.phase === 'FINISHED'} />
         <div className="mx-auto max-w-lg space-y-5">
           <div className="flex justify-end">
@@ -1126,7 +1477,7 @@ export function PlayerGamePage() {
   if (state.phase === 'ANSWER_REVEALED' && state.selfResult) {
     return (
       <div
-        className={`theme-transition pt-safe pb-safe relative min-h-dvh px-4 py-6 ${
+        className={`theme-transition relative min-h-dvh px-4 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] ${
           state.selfResult.isCorrect
             ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-white'
             : 'bg-red-50 text-red-950 dark:bg-red-950 dark:text-white'
@@ -1195,28 +1546,30 @@ export function PlayerGamePage() {
   return (
     <div className="theme-transition pb-safe flex min-h-dvh flex-col bg-page text-ink">
       {/* Top Bar */}
-      <header className="theme-transition pt-safe sticky top-0 z-30 flex items-center justify-between gap-2 border-b-2 border-line bg-header px-3 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
-        <div className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-ink">
-          <PlayerAvatar avatarId={state.self?.avatar} size="xs" />
-          <span className="truncate">{state.self?.nickname}</span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-          <ThemeSelector variant="compact" />
-          {state.timer.enabled && (
-            <span
-              className={`font-mono-pin inline-flex items-center gap-1 rounded-lg border-2 px-2.5 py-1 text-xs font-extrabold sm:text-sm ${
-                seconds <= 5
-                  ? 'animate-pulse border-danger-border bg-danger-bg text-danger-ink'
-                  : 'border-warning-border bg-warning-bg text-warning-ink'
-              }`}
-            >
-              <Clock className="h-3.5 w-3.5" />
-              {seconds}s
+      <header className="theme-transition pt-safe sticky top-0 z-30 border-b-2 border-line bg-header backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2 text-sm font-extrabold text-ink">
+            <PlayerAvatar avatarId={state.self?.avatar} size="xs" />
+            <span className="truncate">{state.self?.nickname}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <ThemeSelector variant="compact" />
+            {state.timer.enabled && (
+              <span
+                className={`font-mono-pin inline-flex items-center gap-1 rounded-lg border-2 px-2.5 py-1 text-xs font-extrabold sm:text-sm ${
+                  seconds <= 5
+                    ? 'animate-pulse border-danger-border bg-danger-bg text-danger-ink'
+                    : 'border-warning-border bg-warning-bg text-warning-ink'
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" />
+                {seconds}s
+              </span>
+            )}
+            <span className="font-mono-pin rounded-lg border border-accent-border bg-accent-soft px-2.5 py-1 text-xs font-extrabold text-accent-ink sm:text-sm">
+              <CountUp to={state.self?.score ?? 0} suffix=" pts" />
             </span>
-          )}
-          <span className="font-mono-pin rounded-lg border border-accent-border bg-accent-soft px-2.5 py-1 text-xs font-extrabold text-accent-ink sm:text-sm">
-            <CountUp to={state.self?.score ?? 0} suffix=" pts" />
-          </span>
+          </div>
         </div>
       </header>
 

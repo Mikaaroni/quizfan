@@ -74,6 +74,67 @@ class SoundEngine {
     setTimeout(() => this.playTone(1046.5, 0.28, 'triangle', 0.11), 270);
   }
 
+  public playMessage(enabled: boolean) {
+    if (!enabled) return;
+    this.playTone(660, 0.06, 'sine', 0.06);
+    setTimeout(() => this.playTone(880, 0.09, 'sine', 0.06), 55);
+  }
+
+  public playLobbyAction(
+    action: 'durian' | 'fruit' | 'laser' | 'claw' | 'pie' | 'splash',
+    enabled: boolean
+  ) {
+    if (!enabled) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+
+    if (action === 'laser') {
+      // Retro arcade pew-pew downward pitch sweep
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1150, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.18);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.19);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.2);
+      return;
+    }
+
+    if (action === 'claw') {
+      // Rapid triple slash zip
+      this.playTone(580, 0.05, 'sawtooth', 0.05);
+      setTimeout(() => this.playTone(460, 0.06, 'sawtooth', 0.05), 55);
+      setTimeout(() => this.playTone(340, 0.08, 'sawtooth', 0.06), 110);
+      return;
+    }
+
+    if (action === 'durian') {
+      // Spin whoosh -> heavy cartoon bonk!
+      this.playTone(360, 0.08, 'sine', 0.05);
+      setTimeout(() => this.playTone(190, 0.16, 'triangle', 0.1), 360);
+      setTimeout(() => this.playTone(280, 0.09, 'triangle', 0.07), 420);
+      return;
+    }
+
+    if (action === 'splash') {
+      // Bubbly arc -> splash pop
+      this.playTone(420, 0.08, 'sine', 0.05);
+      setTimeout(() => {
+        this.playTone(520, 0.07, 'triangle', 0.06);
+        setTimeout(() => this.playTone(680, 0.09, 'sine', 0.05), 45);
+      }, 360);
+      return;
+    }
+
+    // fruit / pie -> playful throw + cartoon splat
+    this.playTone(480, 0.07, 'sine', 0.05);
+    setTimeout(() => this.playTone(230, 0.13, 'square', 0.05), 370);
+  }
+
   public setLobbyMusic(enabled: boolean) {
     if (!enabled) {
       if (this.musicInterval) {

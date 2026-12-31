@@ -304,7 +304,7 @@ export function GameSettingsPage() {
       </main>
 
       {/* Mobile Sticky Launch Footer */}
-      <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-header px-4 py-3 backdrop-blur-md sm:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-header px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] backdrop-blur-md sm:hidden">
         <button
           onClick={handleLaunch}
           disabled={launching}

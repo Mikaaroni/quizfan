@@ -17,6 +17,8 @@ import {
   Flag,
   Flame,
   Lock,
+  Megaphone,
+  MessageCircle,
   Minus,
   Music,
   Pause,
@@ -25,9 +27,11 @@ import {
   QrCode,
   Radio,
   RotateCcw,
+  Send,
   SkipBack,
   SkipForward,
   Sliders,
+  Swords,
   ThumbsUp,
   Trophy,
   Unlock,
@@ -47,6 +51,7 @@ import {
   REALTIME_CHANNEL_PREFIX,
   REALTIME_EVENT_NAME,
   type GameStateSyncPayload,
+  type LobbyActionKind,
   type LobbyReactionKind,
   type ParticipantDTO,
   type RealtimeSessionEvent,
@@ -63,6 +68,14 @@ import { DecryptedText } from '../components/reactbits/DecryptedText';
 import { CountUp } from '../components/reactbits/CountUp';
 import { ConfettiBurst } from '../components/reactbits/ConfettiBurst';
 import { Squares } from '../components/reactbits/Squares';
+import {
+  FlyingProjectileLayer,
+  getLobbyActionMeta,
+  LOBBY_ACTIONS,
+  LobbyActionIcon,
+  LobbyImpactOverlay,
+  type ActiveFlight,
+} from '../components/LobbyArenaFX';
 
 interface FloatingHostReaction {
   id: string;
@@ -78,6 +91,31 @@ interface JoinToast {
   avatar: string;
   characterLabel: string;
 }
+
+interface RoomFeedItem {
+  id: string;
+  kind: 'host_msg' | 'player_msg' | 'action';
+  senderName: string;
+  text: string;
+  action?: LobbyActionKind;
+}
+
+interface AvatarBubble {
+  id: string;
+  text: string;
+}
+
+interface AvatarHitState {
+  id: string;
+  action: LobbyActionKind;
+  fromName: string;
+}
+
+const HOST_QUICK_SHOUTS = [
+  'Starting in 10 seconds!',
+  'Pick your favorite character!',
+  'Get ready for Question 1!',
+] as const;
 
 const REACTION_META: Record<
   LobbyReactionKind,
@@ -115,17 +153,28 @@ export function HostControlDashboard() {
   const [isConnected, setIsConnected] = useState(true);
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
 
-  // Live lobby celebration state
+  // Live lobby celebration, chat & avatar battle state
   const [joinToasts, setJoinToasts] = useState<JoinToast[]>([]);
   const [newlyJoinedIds, setNewlyJoinedIds] = useState<Set<string>>(new Set());
   const [floatingReactions, setFloatingReactions] = useState<FloatingHostReaction[]>([]);
   const [joinBurstActive, setJoinBurstActive] = useState(false);
+
+  const [hostMsgInput, setHostMsgInput] = useState('');
+  const [hostBanner, setHostBanner] = useState<{ id: string; text: string } | null>(null);
+  const [roomFeed, setRoomFeed] = useState<RoomFeedItem[]>([]);
+  const [speechBubbles, setSpeechBubbles] = useState<Record<string, AvatarBubble>>({});
+  const [autoBattle, setAutoBattle] = useState(true);
+  const [activeFlights, setActiveFlights] = useState<ActiveFlight[]>([]);
+  const [attackingIds, setAttackingIds] = useState<Set<string>>(new Set());
+  const [hitStates, setHitStates] = useState<Record<string, AvatarHitState>>({});
 
   const { seconds, progress } = useSyncedTimer(state?.timer);
   const reconcileTimerRef = useRef<number | null>(null);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(
     null
   );
+  const arenaGridRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const hasHydratedParticipantsRef = useRef(false);
   const knownParticipantIdsRef = useRef<Set<string>>(new Set());
   const prevAnsweredCountRef = useRef<number>(0);
@@ -153,22 +202,181 @@ export function HostControlDashboard() {
     []
   );
 
-  const sendHostHype = (kind: LobbyReactionKind) => {
-    pushFloatingReaction('Host', kind, true);
+  const handleIncomingLobbyMessage = useCallback(
+    (msg: {
+      id: string;
+      senderId: string;
+      senderName: string;
+      senderRole: 'host' | 'player';
+      text: string;
+    }) => {
+      soundEngine.playMessage(sfxEnabledRef.current);
+      if (msg.senderRole === 'host') {
+        setHostBanner({ id: msg.id, text: msg.text });
+        setRoomFeed((prev) => [
+          ...prev.slice(-7),
+          { id: msg.id, kind: 'host_msg', senderName: 'Host', text: msg.text },
+        ]);
+      } else {
+        setSpeechBubbles((prev) => ({
+          ...prev,
+          [msg.senderId]: { id: msg.id, text: msg.text },
+        }));
+        setRoomFeed((prev) => [
+          ...prev.slice(-7),
+          { id: msg.id, kind: 'player_msg', senderName: msg.senderName, text: msg.text },
+        ]);
+        window.setTimeout(() => {
+          setSpeechBubbles((prev) => {
+            if (prev[msg.senderId]?.id !== msg.id) return prev;
+            const copy = { ...prev };
+            delete copy[msg.senderId];
+            return copy;
+          });
+        }, 5200);
+      }
+    },
+    []
+  );
+
+  const triggerAvatarInteraction = useCallback(
+    (payload: {
+      id: string;
+      fromId: string;
+      fromName: string;
+      toId: string;
+      toName: string;
+      action: LobbyActionKind;
+    }) => {
+      const meta = getLobbyActionMeta(payload.action);
+      soundEngine.playLobbyAction(payload.action, sfxEnabledRef.current);
+
+      setRoomFeed((prev) => [
+        ...prev.slice(-7),
+        {
+          id: payload.id,
+          kind: 'action',
+          senderName: payload.fromName,
+          text: `${meta.verb} ${payload.toName}!`,
+          action: payload.action,
+        },
+      ]);
+
+      // Attacker lunge highlight
+      setAttackingIds((prev) => {
+        const next = new Set(prev);
+        next.add(payload.fromId);
+        return next;
+      });
+      window.setTimeout(() => {
+        setAttackingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(payload.fromId);
+          return next;
+        });
+      }, 450);
+
+      // Compute exact DOM flight coordinates between cards inside the Arena Grid
+      const container = arenaGridRef.current;
+      const fromEl = cardRefs.current[payload.fromId];
+      const toEl = cardRefs.current[payload.toId];
+      const flightDurationMs =
+        payload.action === 'laser' ? 320 : payload.action === 'claw' ? 350 : 520;
+
+      if (container && fromEl && toEl) {
+        const cRect = container.getBoundingClientRect();
+        const fRect = fromEl.getBoundingClientRect();
+        const tRect = toEl.getBoundingClientRect();
+        const flight: ActiveFlight = {
+          id: payload.id,
+          action: payload.action,
+          fromX: fRect.left - cRect.left + fRect.width / 2,
+          fromY: fRect.top - cRect.top + fRect.height * 0.42,
+          toX: tRect.left - cRect.left + tRect.width / 2,
+          toY: tRect.top - cRect.top + tRect.height * 0.42,
+        };
+        setActiveFlights((prev) => [...prev.slice(-6), flight]);
+        window.setTimeout(() => {
+          setActiveFlights((prev) => prev.filter((item) => item.id !== payload.id));
+        }, flightDurationMs + 140);
+      }
+
+      // Trigger impact graphic + recoil on target card when projectile lands
+      window.setTimeout(() => {
+        setHitStates((prev) => ({
+          ...prev,
+          [payload.toId]: {
+            id: payload.id,
+            action: payload.action,
+            fromName: payload.fromName,
+          },
+        }));
+        window.setTimeout(() => {
+          setHitStates((prev) => {
+            if (prev[payload.toId]?.id !== payload.id) return prev;
+            const copy = { ...prev };
+            delete copy[payload.toId];
+            return copy;
+          });
+        }, 1450);
+      }, Math.max(180, flightDurationMs - 90));
+    },
+    []
+  );
+
+  const sendHostMessage = (rawText: string) => {
+    const trimmed = rawText.trim().slice(0, 120);
+    if (!trimmed) return;
+    const payload: RealtimeSessionEvent = {
+      type: 'lobby_message',
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      senderId: 'host',
+      senderName: 'Host',
+      senderRole: 'host',
+      text: trimmed,
+      sentAt: Date.now(),
+    };
+    handleIncomingLobbyMessage(payload);
+    setHostMsgInput('');
     channelRef.current
       ?.send({
         type: 'broadcast',
         event: REALTIME_EVENT_NAME,
-        payload: {
-          type: 'lobby_reaction',
-          id: `${Date.now()}-host`,
-          participantId: 'host',
-          nickname: 'Host',
-          reaction: kind,
-        } satisfies RealtimeSessionEvent,
+        payload,
       })
       .catch(() => {});
   };
+
+  const launchRandomArenaSkirmish = useCallback(
+    (playersList: ParticipantDTO[]) => {
+      if (playersList.length < 2) return;
+      const fromIdx = Math.floor(Math.random() * playersList.length);
+      let toIdx = Math.floor(Math.random() * (playersList.length - 1));
+      if (toIdx >= fromIdx) toIdx += 1;
+      const from = playersList[fromIdx];
+      const to = playersList[toIdx];
+      const action = LOBBY_ACTIONS[Math.floor(Math.random() * LOBBY_ACTIONS.length)].id;
+
+      const payload: RealtimeSessionEvent = {
+        type: 'lobby_action',
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        fromId: from.id,
+        fromName: from.nickname,
+        toId: to.id,
+        toName: to.nickname,
+        action,
+      };
+      triggerAvatarInteraction(payload);
+      channelRef.current
+        ?.send({
+          type: 'broadcast',
+          event: REALTIME_EVENT_NAME,
+          payload,
+        })
+        .catch(() => {});
+    },
+    [triggerAvatarInteraction]
+  );
 
   const fetchHostState = useCallback(async () => {
     if (!sessionId) return;
@@ -311,6 +519,10 @@ export function HostControlDashboard() {
           );
         } else if (evt.type === 'lobby_reaction') {
           pushFloatingReaction(evt.nickname, evt.reaction, true);
+        } else if (evt.type === 'lobby_message') {
+          handleIncomingLobbyMessage(evt);
+        } else if (evt.type === 'lobby_action') {
+          triggerAvatarInteraction(evt);
         } else {
           fetchHostState();
         }
@@ -364,7 +576,29 @@ export function HostControlDashboard() {
       channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [sessionId, navigate, fetchHostState, pushFloatingReaction]);
+  }, [
+    sessionId,
+    navigate,
+    fetchHostState,
+    pushFloatingReaction,
+    handleIncomingLobbyMessage,
+    triggerAvatarInteraction,
+  ]);
+
+  // Autonomous playful avatar-to-avatar skirmishes in the Waiting Lobby (2+ players)
+  useEffect(() => {
+    if (!state || state.phase !== 'LOBBY' || !autoBattle) return;
+    const eligible = (state.participants ?? []).filter(
+      (p) => p.approvalStatus === 'APPROVED' && !p.isBlocked
+    );
+    if (eligible.length < 2) return;
+
+    const timerId = window.setInterval(() => {
+      launchRandomArenaSkirmish(eligible);
+    }, 4200);
+
+    return () => window.clearInterval(timerId);
+  }, [state?.phase, state?.participants, autoBattle, launchRandomArenaSkirmish]);
 
   // Auto-reconcile COUNTDOWN -> QUESTION_ACTIVE and QUESTION_ACTIVE -> QUESTION_ENDED
   useEffect(() => {
@@ -550,8 +784,9 @@ export function HostControlDashboard() {
       </div>
 
       {/* Top Broadcast Command Bar */}
-      <header className="theme-transition pt-safe sticky top-0 z-30 border-b border-line bg-header px-3 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+      <header className="theme-transition pt-safe sticky top-0 z-30 border-b border-line bg-header backdrop-blur-md">
+        <div className="mx-auto max-w-[1600px] px-3 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               onClick={() => navigate('/host')}
@@ -695,6 +930,7 @@ export function HostControlDashboard() {
             </button>
           </div>
         )}
+        </div>
       </header>
 
       {!isConnected && (
@@ -784,40 +1020,63 @@ export function HostControlDashboard() {
                   </div>
                 </div>
 
-                {/* Primary Start Game CTA + Quick Host Hype Triggers */}
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => sendHostAction('start_game')}
-                    className="btn-arcade inline-flex min-h-[56px] items-center justify-center gap-2.5 rounded-2xl border-2 border-black/15 bg-success-solid px-7 py-3.5 text-base font-black text-white shadow-lg transition hover:bg-success-solid-hover sm:text-lg"
-                  >
-                    <Play className="h-5 w-5 fill-current" />
-                    {activePlayers.length > 0
-                      ? `Start Game (${activePlayers.length} Ready)`
-                      : 'Start Game Now'}
-                    <ArrowRight className="h-5 w-5" />
-                  </button>
+                {/* Primary Start Game CTA + Live Host Room Message Bar */}
+                <div className="space-y-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => sendHostAction('start_game')}
+                      className="btn-arcade inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border-2 border-black/15 bg-success-solid px-7 py-3 text-base font-black text-white shadow-lg transition hover:bg-success-solid-hover sm:text-lg"
+                    >
+                      <Play className="h-5 w-5 fill-current" />
+                      {activePlayers.length > 0
+                        ? `Start Game (${activePlayers.length} Ready)`
+                        : 'Start Game Now'}
+                      <ArrowRight className="h-5 w-5" />
+                    </button>
 
-                  <div className="flex items-center gap-1.5 rounded-2xl border border-line bg-surface-alt p-1.5">
-                    <span className="hidden px-2 text-[11px] font-extrabold tracking-wider text-ink-muted uppercase sm:inline">
-                      Hype Room
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        sendHostMessage(hostMsgInput);
+                      }}
+                      className="flex min-w-[260px] flex-1 items-center gap-2 rounded-2xl border-2 border-line-strong bg-surface-alt p-1.5 focus-within:border-accent"
+                    >
+                      <Megaphone className="ml-2 h-4 w-4 shrink-0 text-accent-ink" />
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={hostMsgInput}
+                        onChange={(e) => setHostMsgInput(e.target.value)}
+                        placeholder="Send a live message to everyone in the room..."
+                        className="w-full bg-transparent px-1 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!hostMsgInput.trim()}
+                        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-extrabold text-white transition hover:bg-accent-hover disabled:opacity-40"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        Send
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Quick Host Shout Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-ink-subtle uppercase">
+                      Quick shout:
                     </span>
-                    {(['hype', 'fire', 'crown', 'clap'] as LobbyReactionKind[]).map((kind) => {
-                      const meta = REACTION_META[kind];
-                      const IconComp = meta.Icon;
-                      return (
-                        <button
-                          key={kind}
-                          type="button"
-                          onClick={() => sendHostHype(kind)}
-                          title={`Send ${meta.label} to room`}
-                          aria-label={`Send ${meta.label}`}
-                          className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-ink transition hover:scale-105 hover:border-accent hover:text-accent-ink active:scale-95"
-                        >
-                          <IconComp className="h-4 w-4" />
-                        </button>
-                      );
-                    })}
+                    {HOST_QUICK_SHOUTS.map((presetText) => (
+                      <button
+                        key={presetText}
+                        type="button"
+                        onClick={() => sendHostMessage(presetText)}
+                        className="rounded-full border border-line bg-surface-alt px-3 py-1 text-xs font-bold text-ink-muted transition hover:border-accent hover:text-accent-ink"
+                      >
+                        {presetText}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -919,6 +1178,41 @@ export function HostControlDashboard() {
             </section>
           )}
 
+          {/* Live Host Announcement Banner (pinned when host sends a room shout) */}
+          <AnimatePresence>
+            {hostBanner && (
+              <motion.section
+                key={hostBanner.id}
+                initial={{ opacity: 0, y: -12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="flex items-center justify-between gap-3 rounded-2xl border-2 border-accent bg-accent-soft px-5 py-3.5 shadow-md"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white">
+                    <Megaphone className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black tracking-wider text-accent-ink uppercase">
+                      Host Announcement
+                    </span>
+                    <p className="truncate text-sm font-extrabold text-ink sm:text-base">
+                      {hostBanner.text}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHostBanner(null)}
+                  className="rounded-lg p-1.5 text-ink-muted hover:bg-surface hover:text-ink"
+                  aria-label="Clear host announcement"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </motion.section>
+            )}
+          </AnimatePresence>
+
           {/* CENTERPIECE: LIVE CHALLENGERS ARENA WALL */}
           <section className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-5 sm:p-7">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
@@ -931,20 +1225,47 @@ export function HostControlDashboard() {
                     Challengers in the Arena
                   </h2>
                   <p className="text-xs text-ink-muted">
-                    Players pop in live as they join or swap characters. Click any player to
-                    manage.
+                    Avatars playfully toss durians, fruit, lasers &amp; claws while waiting! Click
+                    any player to manage.
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 rounded-2xl border border-accent-border bg-accent-soft px-4 py-2">
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-success-solid" />
-                <span className="font-mono-pin text-2xl font-black text-ink">
-                  <CountUp to={activePlayers.length} />
-                </span>
-                <span className="text-xs font-extrabold text-accent-ink uppercase">
-                  {activePlayers.length === 1 ? 'Player' : 'Players'}
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {activePlayers.length >= 2 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => launchRandomArenaSkirmish(activePlayers)}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-accent-border bg-accent-soft px-3 text-xs font-extrabold text-accent-ink transition hover:bg-accent hover:text-white"
+                      title="Trigger a random avatar interaction now"
+                    >
+                      <Swords className="h-3.5 w-3.5" />
+                      Throw Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAutoBattle((v) => !v)}
+                      className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                        autoBattle
+                          ? 'border-success-border bg-success-bg text-success-ink'
+                          : 'border-line bg-surface-alt text-ink-muted'
+                      }`}
+                    >
+                      Auto-Antics: {autoBattle ? 'ON' : 'OFF'}
+                    </button>
+                  </>
+                )}
+
+                <div className="flex items-center gap-2 rounded-2xl border border-accent-border bg-accent-soft px-4 py-2">
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-success-solid" />
+                  <span className="font-mono-pin text-2xl font-black text-ink">
+                    <CountUp to={activePlayers.length} />
+                  </span>
+                  <span className="text-xs font-extrabold text-accent-ink uppercase">
+                    {activePlayers.length === 1 ? 'Player' : 'Players'}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -965,11 +1286,18 @@ export function HostControlDashboard() {
                   <span className="font-mono-pin font-bold text-ink">
                     {formatPin(state.gamePin)}
                   </span>
-                  . Their character cards will pop onto the stage live!
+                  . Once 2+ players join, their avatars start tossing durians, fruits &amp; lasers
+                  live!
                 </p>
               </div>
             ) : (
-              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              <div
+                ref={arenaGridRef}
+                className="relative mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+              >
+                {/* Flying Projectiles Layer (Durians, Melons, Lasers, Claws, Pies, Splashes) */}
+                <FlyingProjectileLayer flights={activeFlights} />
+
                 <AnimatePresence mode="popLayout">
                   {activePlayers.map((p) => {
                     const preset = getPresetById(p.avatar);
@@ -978,26 +1306,72 @@ export function HostControlDashboard() {
                         ? onlineIds.has(p.id)
                         : p.connectionStatus === 'CONNECTED';
                     const isJustJoined = newlyJoinedIds.has(p.id);
+                    const isAttacking = attackingIds.has(p.id);
+                    const hitState = hitStates[p.id];
+                    const bubble = speechBubbles[p.id];
                     const team = getTeamById(p.teamId);
 
                     return (
                       <motion.button
                         key={p.id}
+                        ref={(el) => {
+                          cardRefs.current[p.id] = el;
+                        }}
                         layout
                         type="button"
                         initial={{ opacity: 0, scale: 0.55, y: 24 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        animate={
+                          hitState
+                            ? {
+                                opacity: 1,
+                                scale: [1, 0.92, 1.04, 1],
+                                x: [0, -7, 7, -5, 5, 0],
+                                rotate: [0, -5, 5, -3, 0],
+                              }
+                            : isAttacking
+                              ? { opacity: 1, scale: 1.08, y: -6, rotate: -3 }
+                              : { opacity: 1, scale: 1, x: 0, y: 0, rotate: 0 }
+                        }
                         exit={{ opacity: 0, scale: 0.75 }}
-                        transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 22 }}
                         onClick={() => setSelectedParticipantId(p.id)}
                         className={`group relative flex flex-col items-center rounded-2xl border-2 p-4 text-center transition hover:-translate-y-1 hover:shadow-lg ${
-                          isJustJoined
-                            ? 'border-accent bg-accent-soft ring-4 ring-accent/25'
-                            : selectedParticipant?.id === p.id
-                              ? 'border-accent bg-accent-soft'
-                              : 'border-line bg-surface-alt hover:border-accent-border'
+                          hitState
+                            ? 'border-danger-solid bg-danger-bg/40 ring-4 ring-danger-solid/25'
+                            : isJustJoined
+                              ? 'border-accent bg-accent-soft ring-4 ring-accent/25'
+                              : selectedParticipant?.id === p.id
+                                ? 'border-accent bg-accent-soft'
+                                : 'border-line bg-surface-alt hover:border-accent-border'
                         }`}
                       >
+                        {/* Comic Speech Bubble above avatar when player sends a message */}
+                        <AnimatePresence>
+                          {bubble && (
+                            <motion.div
+                              key={bubble.id}
+                              initial={{ opacity: 0, y: 8, scale: 0.8 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              exit={{ opacity: 0, y: -6, scale: 0.85 }}
+                              className="pointer-events-none absolute -top-11 left-1/2 z-30 w-max max-w-[170px] -translate-x-1/2 rounded-xl border-2 border-ink bg-surface px-2.5 py-1 text-[11px] font-extrabold text-ink shadow-lg dark:border-accent"
+                            >
+                              <span className="line-clamp-2">{bubble.text}</span>
+                              <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r-2 border-b-2 border-ink bg-surface dark:border-accent" />
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Cartoon Hit Impact Overlay */}
+                        <AnimatePresence>
+                          {hitState && (
+                            <LobbyImpactOverlay
+                              key={hitState.id}
+                              action={hitState.action}
+                              fromName={hitState.fromName}
+                            />
+                          )}
+                        </AnimatePresence>
+
                         {/* Live online status dot */}
                         <span
                           className={`absolute top-3 right-3 h-2.5 w-2.5 rounded-full ${
@@ -1008,7 +1382,7 @@ export function HostControlDashboard() {
                           title={isOnline ? 'Connected' : 'Reconnecting'}
                         />
 
-                        {isJustJoined && (
+                        {isJustJoined && !bubble && (
                           <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-accent px-2 py-0.5 text-[10px] font-black tracking-wider text-white uppercase shadow">
                             Joined!
                           </span>
@@ -1043,6 +1417,37 @@ export function HostControlDashboard() {
                     );
                   })}
                 </AnimatePresence>
+              </div>
+            )}
+
+            {/* Compact Live Room Chat & Battle Play-by-Play Ticker */}
+            {roomFeed.length > 0 && (
+              <div className="mt-6 border-t border-line pt-4">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-ink-muted uppercase">
+                  <MessageCircle className="h-3.5 w-3.5 text-accent-ink" />
+                  Live Arena Feed
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {roomFeed.slice(-5).map((item) => (
+                    <div
+                      key={item.id}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                        item.kind === 'host_msg'
+                          ? 'border-accent-border bg-accent-soft text-accent-ink'
+                          : item.kind === 'action'
+                            ? 'border-line bg-surface-alt text-ink'
+                            : 'border-line-strong bg-surface text-ink'
+                      }`}
+                    >
+                      {item.action && <LobbyActionIcon action={item.action} size={16} />}
+                      {item.kind === 'host_msg' && <Megaphone className="h-3.5 w-3.5" />}
+                      <span className="font-extrabold">{item.senderName}</span>
+                      <span className="text-ink-muted">
+                        {item.kind === 'action' ? item.text : `: "${item.text}"`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </section>

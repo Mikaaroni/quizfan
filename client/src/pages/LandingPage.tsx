@@ -242,7 +242,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <footer className="pb-safe mt-auto border-t border-line px-4 py-5 text-center text-xs text-ink-subtle sm:px-6">
+      <footer className="mt-auto border-t border-line px-4 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] text-center text-xs text-ink-subtle sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
           <span className="font-bold text-ink-muted">
             {APP_NAME} — {APP_SUBTITLE}

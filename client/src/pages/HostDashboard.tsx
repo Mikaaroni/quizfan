@@ -128,7 +128,7 @@ export function HostDashboard() {
     <div className="theme-transition min-h-dvh bg-page text-ink">
       <Navbar />
 
-      <main className="pb-safe mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-7xl px-4 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] sm:px-6 sm:pt-8">
         {/* Workspace Header + Inline Telemetry */}
         <div className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
