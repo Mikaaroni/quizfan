@@ -46,6 +46,7 @@ import {
   type QuestionType,
 } from '@quiz-platform/shared';
 import { Navbar } from '../components/Navbar';
+import { ArcadeLoader } from '../components/ArcadeLoader';
 import { ThemeSelect, type ThemeSelectOption } from '../components/ThemeSelect';
 import { apiFetch, resolveMediaUrl } from '../lib/api';
 
@@ -732,9 +733,14 @@ export function QuizEditorPage() {
     return (
       <div className="theme-transition min-h-dvh bg-page text-ink">
         <Navbar />
-        <div className="p-12 text-center text-sm text-ink-muted">
-          {errorMsg ? <span className="text-danger-ink">{errorMsg}</span> : 'Loading quiz editor...'}
-        </div>
+        {errorMsg ? (
+          <div className="p-12 text-center text-sm font-bold text-danger-ink">{errorMsg}</div>
+        ) : (
+          <ArcadeLoader
+            title="Opening Quiz Studio..."
+            subtitle="Loading your questions, media & answer choices"
+          />
+        )}
       </div>
     );
   }

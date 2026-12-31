@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, BookOpen, Search, Shield, Trash2, Users, X } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
+import { ArcadeCardSkeleton } from '../components/ArcadeLoader';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 
@@ -203,14 +204,7 @@ export function AdminDashboard() {
         </div>
 
         {loading ? (
-          <div className="mt-6 space-y-2.5">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="h-16 animate-pulse rounded-xl border border-line bg-surface"
-              />
-            ))}
-          </div>
+          <ArcadeCardSkeleton count={5} variant="rows" />
         ) : (
           <>
             {tab === 'users' && (

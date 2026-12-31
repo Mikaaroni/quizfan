@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ClickSpark } from './components/reactbits/ClickSpark';
+import { ArcadeLoader } from './components/ArcadeLoader';
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
 import { HostDashboard } from './pages/HostDashboard';
@@ -22,9 +23,11 @@ function ProtectedRoute({
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-page text-ink-muted">
-        Loading...
-      </div>
+      <ArcadeLoader
+        fullScreen
+        title="Checking your QUIZFAN pass..."
+        subtitle="Verifying session credentials"
+      />
     );
   }
   if (!user) return <Navigate to="/auth" replace />;

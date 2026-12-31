@@ -318,7 +318,7 @@ async function loadSessionContext(sessionId: string): Promise<LoadedContext | nu
   if (sErr) throw new Error(sErr.message);
   if (!rawSession) return null;
 
-  const { session } = await reconcileSessionPhase(rawSession as DbSessionRow);
+  const { session, transitioned } = await reconcileSessionPhase(rawSession as DbSessionRow);
   const settings = normalizeSettings(session.settings);
 
   const [quizRes, questionsRes, teamsRes, participantsRes] = await Promise.all([
@@ -354,13 +354,24 @@ async function loadSessionContext(sessionId: string): Promise<LoadedContext | nu
     currentAnswers = (ansRows ?? []) as DbAnswerRow[];
   }
 
+  let participants = (participantsRes.data ?? []) as DbParticipantRow[];
+  if (transitioned && session.phase === 'ANSWER_REVEALED' && currentQ) {
+    await resetStreaksForUnanswered(session.id, participants, currentAnswers);
+    const answeredIds = new Set(currentAnswers.map((a) => a.participant_id));
+    participants = participants.map((p) =>
+      p.approval_status === 'APPROVED' && !p.is_blocked && !p.is_disqualified && !answeredIds.has(p.id)
+        ? { ...p, streak: 0, last_delta: 0 }
+        : p
+    );
+  }
+
   return {
     session,
     quizTitle: quizRes.data?.title ?? 'Quiz',
     settings,
     questions: orderedQuestions,
     teams: (teamsRes.data ?? []) as DbTeamRow[],
-    participants: (participantsRes.data ?? []) as DbParticipantRow[],
+    participants,
     currentAnswers,
   };
 }
@@ -534,8 +545,21 @@ function buildAnswerStats(
   };
 }
 
+function withOrderedOptions(
+  q: QuestionDTO | null,
+  settings: GameSettingsDTO,
+  optionOrderMap: Record<string, string[]> | null
+): QuestionDTO | null {
+  if (!q) return null;
+  return {
+    ...q,
+    options: getOrderedOptions(q, settings, optionOrderMap),
+  };
+}
+
 function buildHostStatePayload(ctx: LoadedContext): GameStateSyncPayload {
-  const q = ctx.questions[ctx.session.current_question_index] ?? null;
+  const rawQ = ctx.questions[ctx.session.current_question_index] ?? null;
+  const q = withOrderedOptions(rawQ, ctx.settings, ctx.session.option_order_map);
   const teamLeaderboard = buildTeamLeaderboard(ctx.teams, ctx.participants);
   return {
     sessionId: ctx.session.id,
@@ -562,7 +586,8 @@ function buildPlayerStatePayload(
   ctx: LoadedContext,
   participantId: string
 ): GameStateSyncPayload {
-  const q = ctx.questions[ctx.session.current_question_index] ?? null;
+  const rawQ = ctx.questions[ctx.session.current_question_index] ?? null;
+  const q = withOrderedOptions(rawQ, ctx.settings, ctx.session.option_order_map);
   const selfRaw = ctx.participants.find((p) => p.id === participantId) ?? null;
   const ranked = buildRankedParticipants(ctx.participants, ctx.currentAnswers);
   const ans = ctx.currentAnswers.find((a) => a.participant_id === participantId);
@@ -724,6 +749,32 @@ async function rollbackQuestionScores(sessionId: string, questionId: string): Pr
         .eq('id', p.id);
     })
   );
+}
+
+async function resetStreaksForUnanswered(
+  sessionId: string,
+  participants: DbParticipantRow[],
+  currentAnswers: DbAnswerRow[]
+): Promise<void> {
+  const answeredIds = new Set(currentAnswers.map((a) => a.participant_id));
+  const missedIds = participants
+    .filter(
+      (p) =>
+        p.approval_status === 'APPROVED' &&
+        !p.is_blocked &&
+        !p.is_disqualified &&
+        !answeredIds.has(p.id) &&
+        (p.streak > 0 || p.last_delta !== 0)
+    )
+    .map((p) => p.id);
+
+  if (missedIds.length === 0) return;
+  const supabase = getSupabase();
+  await supabase
+    .from('participants')
+    .update({ streak: 0, last_delta: 0 })
+    .eq('session_id', sessionId)
+    .in('id', missedIds);
 }
 
 async function beginQuestion(
@@ -1008,7 +1059,13 @@ export async function submitPlayerAnswer(params: {
   }
 
   const startedAtMs = ctx.session.timer_started_at ? Date.parse(ctx.session.timer_started_at) : now;
-  const responseTimeMs = Math.max(0, now - startedAtMs);
+  const responseTimeMs =
+    ctx.session.timer_enabled && ctx.session.timer_ends_at && ctx.session.timer_duration_ms > 0
+      ? Math.max(
+          0,
+          ctx.session.timer_duration_ms - Math.max(0, Date.parse(ctx.session.timer_ends_at) - now)
+        )
+      : Math.max(0, now - startedAtMs);
 
   let isCorrect = false;
   if (q.type === 'SHORT_ANSWER') {
@@ -1267,10 +1324,12 @@ export async function runHostAction(params: {
     }
 
     case 'reveal_answer': {
+      await resetStreaksForUnanswered(session.id, ctx.participants, ctx.currentAnswers);
       await supabase
         .from('game_sessions')
         .update({
           phase: 'ANSWER_REVEALED',
+          status: session.status === 'PAUSED' ? 'ACTIVE' : session.status,
           timer_is_running: false,
           timer_is_paused: false,
           timer_ends_at: null,
@@ -1498,6 +1557,9 @@ export async function runHostAction(params: {
           ? 'ANSWER_REVEALED'
           : 'QUESTION_ENDED';
 
+      if (nextPhase === 'ANSWER_REVEALED') {
+        await resetStreaksForUnanswered(session.id, ctx.participants, ctx.currentAnswers);
+      }
       await supabase
         .from('game_sessions')
         .update({

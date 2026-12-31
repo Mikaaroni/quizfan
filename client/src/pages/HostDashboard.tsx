@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { QUIZ_CATEGORIES } from '@quiz-platform/shared';
 import { Navbar } from '../components/Navbar';
+import { ArcadeCardSkeleton } from '../components/ArcadeLoader';
 import { ThemeSelect } from '../components/ThemeSelect';
 import { apiFetch } from '../lib/api';
 import { SpotlightCard } from '../components/reactbits/SpotlightCard';
@@ -209,14 +210,7 @@ export function HostDashboard() {
 
         {/* Quiz Grid */}
         {loading ? (
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="h-44 animate-pulse rounded-xl border border-line bg-surface p-5"
-              />
-            ))}
-          </div>
+          <ArcadeCardSkeleton count={6} variant="grid" />
         ) : filteredQuizzes.length === 0 ? (
           <div className="mt-8 rounded-xl border border-dashed border-line-strong bg-surface p-10 text-center">
             <FolderOpen className="mx-auto h-9 w-9 text-ink-subtle" />

@@ -135,6 +135,40 @@ class SoundEngine {
     setTimeout(() => this.playTone(230, 0.13, 'square', 0.05), 370);
   }
 
+  public playDrumroll(enabled: boolean) {
+    if (!enabled) return;
+    // Rapid rising game-show snare / tension build
+    for (let i = 0; i < 8; i++) {
+      setTimeout(() => {
+        this.playTone(170 + i * 24, 0.05, 'triangle', 0.045 + i * 0.005);
+      }, i * 65);
+    }
+    setTimeout(() => this.playTone(523.25, 0.22, 'triangle', 0.1), 540);
+  }
+
+  public playAirhorn(enabled: boolean) {
+    if (!enabled) return;
+    // Playful arcade hype fanfare brass chord
+    const burst = (delay: number, dur: number) => {
+      setTimeout(() => {
+        this.playTone(440, dur, 'sawtooth', 0.045);
+        this.playTone(554.37, dur, 'sawtooth', 0.04);
+        this.playTone(659.25, dur, 'sawtooth', 0.04);
+      }, delay);
+    };
+    burst(0, 0.11);
+    burst(130, 0.11);
+    burst(260, 0.34);
+  }
+
+  public playCheer(enabled: boolean) {
+    if (!enabled) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, i) => {
+      setTimeout(() => this.playTone(n, 0.14, 'triangle', 0.07), i * 65);
+    });
+  }
+
   public setLobbyMusic(enabled: boolean) {
     if (!enabled) {
       if (this.musicInterval) {

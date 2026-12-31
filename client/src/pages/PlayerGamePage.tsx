@@ -8,6 +8,7 @@ import {
   Crosshair,
   Dices,
   Flame,
+  Loader2,
   Megaphone,
   MessageCircle,
   RefreshCw,
@@ -35,6 +36,7 @@ import { soundEngine } from '../lib/sound';
 import { useSyncedTimer } from '../hooks/useSyncedTimer';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { BrandLogo } from '../components/BrandLogo';
+import { ArcadeLoader } from '../components/ArcadeLoader';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { ArcadePodium } from '../components/ArcadePodium';
 import { Squares } from '../components/reactbits/Squares';
@@ -210,6 +212,9 @@ export function PlayerGamePage() {
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
   const [textAnswer, setTextAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [rejoining, setRejoining] = useState(false);
+  const [checkingPin, setCheckingPin] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [isConnected, setIsConnected] = useState(true);
   const [showAvatarDrawer, setShowAvatarDrawer] = useState(false);
 
@@ -408,6 +413,7 @@ export function PlayerGamePage() {
     }
 
     if (savedToken) {
+      setRejoining(true);
       setParticipantToken(savedToken);
       apiFetchParticipant<{ state: GameStateSyncPayload }>(
         '/api/sessions/player/state',
@@ -421,6 +427,9 @@ export function PlayerGamePage() {
           sessionStorage.removeItem(PLAYER_TOKEN_KEY);
           sessionStorage.removeItem(PLAYER_PIN_KEY);
           setParticipantToken(null);
+        })
+        .finally(() => {
+          setRejoining(false);
         });
     }
   }, [urlPin, applyNextState]);
@@ -557,6 +566,7 @@ export function PlayerGamePage() {
   const handleCheckPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setCheckingPin(true);
     try {
       const res = await apiFetch<{
         session: { mode: string; teams: TeamDTO[] };
@@ -571,12 +581,15 @@ export function PlayerGamePage() {
       setPinVerified(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid Game PIN');
+    } finally {
+      setCheckingPin(false);
     }
   };
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setJoining(true);
     try {
       const res = await apiFetch<{
         participantToken: string;
@@ -597,6 +610,8 @@ export function PlayerGamePage() {
       applyNextState(res.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not join session');
+    } finally {
+      setJoining(false);
     }
   };
 
@@ -757,6 +772,16 @@ export function PlayerGamePage() {
     );
   }
 
+  if (rejoining && !state) {
+    return (
+      <ArcadeLoader
+        fullScreen
+        title="Rejoining Live Arena..."
+        subtitle="Syncing your character and live session state"
+      />
+    );
+  }
+
   // 1. JOIN SCREEN — PIN & CHARACTER CREATOR
   if (!state) {
     const activePreset = PRESET_BY_ID.get(avatar) ?? AVATAR_PRESETS[0];
@@ -814,9 +839,11 @@ export function PlayerGamePage() {
                 )}
                 <button
                   type="submit"
-                  className="btn-arcade min-h-[50px] w-full rounded-xl border-2 border-black/15 bg-accent py-3.5 text-base font-extrabold text-white hover:bg-accent-hover"
+                  disabled={checkingPin}
+                  className="btn-arcade inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-accent py-3.5 text-base font-extrabold text-white hover:bg-accent-hover disabled:opacity-60"
                 >
-                  Continue
+                  {checkingPin && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {checkingPin ? 'Checking Game PIN...' : 'Continue'}
                 </button>
               </form>
             ) : (
@@ -939,9 +966,11 @@ export function PlayerGamePage() {
 
                 <button
                   type="submit"
-                  className="btn-arcade min-h-[52px] w-full rounded-xl border-2 border-black/15 bg-success-solid py-3.5 text-base font-extrabold text-white hover:bg-success-solid-hover"
+                  disabled={joining}
+                  className="btn-arcade inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid py-3.5 text-base font-extrabold text-white hover:bg-success-solid-hover disabled:opacity-60"
                 >
-                  Enter Party Lobby
+                  {joining && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {joining ? 'Entering Arena...' : 'Enter Party Lobby'}
                 </button>
               </form>
             )}

@@ -14,11 +14,15 @@ import {
   Copy,
   Crown,
   Eye,
+  EyeOff,
   Flag,
   Flame,
+  Loader2,
   Lock,
+  Maximize2,
   Megaphone,
   MessageCircle,
+  Minimize2,
   Minus,
   Music,
   Pause,
@@ -64,6 +68,7 @@ import { ThemeSelector } from '../components/ThemeSelector';
 import { ThemeSelect } from '../components/ThemeSelect';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { ArcadePodium } from '../components/ArcadePodium';
+import { ArcadeLoader } from '../components/ArcadeLoader';
 import { DecryptedText } from '../components/reactbits/DecryptedText';
 import { CountUp } from '../components/reactbits/CountUp';
 import { ConfettiBurst } from '../components/reactbits/ConfettiBurst';
@@ -150,6 +155,10 @@ export function HostControlDashboard() {
   const [mobileTab, setMobileTab] = useState<'stage' | 'deck'>('stage');
   const [showAdvancedControls, setShowAdvancedControls] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [peekAnswer, setPeekAnswer] = useState(false);
+  const [projectorMode, setProjectorMode] = useState(false);
+  const [sfxFlash, setSfxFlash] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState(true);
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
 
@@ -391,13 +400,25 @@ export function HostControlDashboard() {
     }
   }, [sessionId]);
 
+  const triggerSoundboard = (kind: 'drumroll' | 'horn' | 'cheer') => {
+    const enabled = state?.settings.sfxEnabled ?? true;
+    if (kind === 'drumroll') soundEngine.playDrumroll(enabled);
+    else if (kind === 'horn') soundEngine.playAirhorn(enabled);
+    else soundEngine.playCheer(enabled);
+    setSfxFlash(kind);
+    window.setTimeout(() => setSfxFlash(null), 700);
+  };
+
   const sendHostAction = useCallback(
     async (action: string, body: Record<string, unknown> = {}) => {
       if (!sessionId) return;
       try {
+        setBusyAction(action);
         setActionError(null);
         if (action === 'start_game') {
           soundEngine.playStart(sfxEnabledRef.current);
+        } else if (action === 'reveal_answer') {
+          soundEngine.playCorrect(sfxEnabledRef.current);
         }
         const res = await apiFetch<{ state: GameStateSyncPayload }>(
           `/api/sessions/${sessionId}/host/${action}`,
@@ -409,6 +430,8 @@ export function HostControlDashboard() {
         setState(res.state);
       } catch (err) {
         setActionError(err instanceof Error ? err.message : 'Host action failed');
+      } finally {
+        setBusyAction(null);
       }
     },
     [sessionId]
@@ -682,24 +705,33 @@ export function HostControlDashboard() {
 
   if (!state) {
     return (
-      <div className="theme-transition flex min-h-dvh items-center justify-center bg-page text-sm font-semibold text-ink-muted">
-        Connecting to QUIZFAN Control Room...
-      </div>
+      <ArcadeLoader
+        fullScreen
+        title="Warming up the Control Room..."
+        subtitle="Connecting live session, scoreboard & arcade audio"
+      />
     );
   }
 
   const participants = state.participants ?? [];
   const pendingPlayers = participants.filter((p) => p.approvalStatus === 'PENDING');
   const activePlayers = participants.filter((p) => p.approvalStatus === 'APPROVED' && !p.isBlocked);
+  const answeredPlayers = activePlayers.filter((p) => p.hasAnsweredCurrent);
   const selectedParticipant =
     participants.find((p) => p.id === selectedParticipantId) ?? null;
   const stats = state.answerStats;
   const q = state.hostQuestion;
   const isLobby = state.phase === 'LOBBY';
+  const isRevealed = state.phase === 'ANSWER_REVEALED';
+  const showCorrectOnStage = isRevealed || peekAnswer;
   const isLastQuestion = state.currentQuestionIndex + 1 >= state.totalQuestions;
 
   const timerBarColor =
     seconds <= 3 ? 'bg-danger-solid' : seconds <= 5 ? 'bg-warning-solid' : 'bg-accent';
+  const ringStrokeColor =
+    seconds <= 3 ? '#EF4444' : seconds <= 5 ? '#F59E0B' : '#FF4D2D';
+  const ringCircumference = 2 * Math.PI * 36;
+  const ringDashOffset = ringCircumference * (1 - Math.max(0, Math.min(1, progress)));
 
   const getTeamById = (teamId?: string | null) =>
     teamId ? state.teams.find((t) => t.id === teamId) ?? null : null;
@@ -708,18 +740,20 @@ export function HostControlDashboard() {
     <div className="theme-transition pb-safe relative min-h-dvh overflow-x-clip bg-page text-ink">
       <ConfettiBurst active={state.phase === 'FINISHED' || joinBurstActive} />
 
-      {/* Subtle Arcade Grid Backdrop in Lobby & Podium */}
-      {(isLobby || state.phase === 'FINISHED') && (
-        <div className="pointer-events-none fixed inset-0 z-0 opacity-65">
-          <Squares
-            direction="diagonal"
-            speed={0.25}
-            squareSize={52}
-            borderColor="rgba(148, 163, 184, 0.1)"
-            hoverFillColor="rgba(255, 77, 45, 0.12)"
-          />
-        </div>
-      )}
+      {/* Always-Alive Subtle Arcade Grid Backdrop */}
+      <div
+        className={`pointer-events-none fixed inset-0 z-0 ${
+          isLobby || state.phase === 'FINISHED' ? 'opacity-65' : 'opacity-40'
+        }`}
+      >
+        <Squares
+          direction="diagonal"
+          speed={state.phase === 'QUESTION_ACTIVE' ? 0.35 : 0.22}
+          squareSize={52}
+          borderColor="rgba(148, 163, 184, 0.11)"
+          hoverFillColor="rgba(255, 77, 45, 0.12)"
+        />
+      </div>
 
       {/* Floating Hype Reactions Overlay (from players & host) */}
       <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
@@ -1025,13 +1059,20 @@ export function HostControlDashboard() {
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
+                      disabled={busyAction !== null}
                       onClick={() => sendHostAction('start_game')}
-                      className="btn-arcade inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border-2 border-black/15 bg-success-solid px-7 py-3 text-base font-black text-white shadow-lg transition hover:bg-success-solid-hover sm:text-lg"
+                      className="btn-arcade inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border-2 border-black/15 bg-success-solid px-7 py-3 text-base font-black text-white shadow-lg transition hover:bg-success-solid-hover disabled:opacity-60 sm:text-lg"
                     >
-                      <Play className="h-5 w-5 fill-current" />
-                      {activePlayers.length > 0
-                        ? `Start Game (${activePlayers.length} Ready)`
-                        : 'Start Game Now'}
+                      {busyAction === 'start_game' ? (
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                      ) : (
+                        <Play className="h-5 w-5 fill-current" />
+                      )}
+                      {busyAction === 'start_game'
+                        ? 'Starting Game...'
+                        : activePlayers.length > 0
+                          ? `Start Game (${activePlayers.length} Ready)`
+                          : 'Start Game Now'}
                       <ArrowRight className="h-5 w-5" />
                     </button>
 
@@ -1454,37 +1495,60 @@ export function HostControlDashboard() {
         </main>
       ) : (
         /* =================================================================== */
-        /* PHASE 2: STAGE-FIRST LIVE GAME BROADCAST DECK (8 cols + 4 cols)     */
+        /* PHASE 2: STAGE-FIRST LIVE GAME-SHOW BROADCAST DECK                  */
         /* =================================================================== */
         <div className="relative z-10 mx-auto grid max-w-[1600px] gap-5 p-3 sm:p-5 lg:grid-cols-12">
-          {/* MAIN STAGE (8 cols on desktop — big, legible, projection-ready) */}
+          {/* MAIN STAGE (8 cols normally, or full 12 cols in Projector Focus Mode!) */}
           <main
-            className={`space-y-4 lg:col-span-8 lg:block ${mobileTab === 'stage' ? 'block' : 'hidden'}`}
+            className={`space-y-4 lg:block ${
+              projectorMode ? 'lg:col-span-12' : 'lg:col-span-8'
+            } ${mobileTab === 'stage' ? 'block' : 'hidden'}`}
           >
             {/* Contextual Primary Stage Action Bar */}
-            <div className="card-shadow theme-transition flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
-              <div className="flex items-center gap-3">
+            <div className="card-shadow theme-transition flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-line bg-surface px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono-pin rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-extrabold text-accent-ink">
                   Q{state.currentQuestionIndex + 1} / {state.totalQuestions}
                 </span>
-                {state.timer.enabled &&
-                  (state.phase === 'QUESTION_ACTIVE' || state.phase === 'PAUSED') && (
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-accent-ink" />
-                      <span
-                        className={`font-mono-pin text-xl font-black ${
-                          seconds <= 5 ? 'text-danger-ink' : 'text-ink'
-                        }`}
-                      >
-                        {seconds}s
-                      </span>
-                    </div>
+
+                {/* Spoiler Guard Toggle — hides correct answer while projecting! */}
+                {!isRevealed &&
+                  state.phase !== 'LEADERBOARD' &&
+                  state.phase !== 'FINISHED' &&
+                  state.phase !== 'COUNTDOWN' && (
+                    <button
+                      type="button"
+                      onClick={() => setPeekAnswer((v) => !v)}
+                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition ${
+                        peekAnswer
+                          ? 'border-warning-border bg-warning-bg text-warning-ink'
+                          : 'border-line bg-surface-alt text-ink-muted hover:text-ink'
+                      }`}
+                      title="Toggle private answer preview on host screen"
+                    >
+                      {peekAnswer ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      <span>{peekAnswer ? 'Answer Visible' : 'Spoiler-Safe'}</span>
+                    </button>
                   )}
-                {stats && state.phase !== 'LEADERBOARD' && state.phase !== 'FINISHED' && (
-                  <span className="font-mono-pin hidden rounded-lg border border-line bg-surface-alt px-2.5 py-1 text-xs font-bold text-ink-muted sm:inline-block">
-                    {stats.answeredCount} / {stats.totalParticipants} Answered
-                  </span>
-                )}
+
+                {/* Projector / Full-Stage Mode Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setProjectorMode((v) => !v)}
+                  className={`hidden min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition lg:inline-flex ${
+                    projectorMode
+                      ? 'border-accent-border bg-accent-soft text-accent-ink'
+                      : 'border-line bg-surface-alt text-ink-muted hover:text-ink'
+                  }`}
+                  title="Expand stage for TV or projector"
+                >
+                  {projectorMode ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>{projectorMode ? 'Show Sidebar' : 'Cinema Stage'}</span>
+                </button>
               </div>
 
               {/* Contextual 1-Click Primary Flow Buttons */}
@@ -1492,17 +1556,27 @@ export function HostControlDashboard() {
                 {state.phase === 'QUESTION_ACTIVE' && (
                   <>
                     <button
+                      disabled={busyAction !== null}
                       onClick={() => sendHostAction('pause_game')}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-warning-border bg-warning-bg px-3.5 py-2 text-xs font-extrabold text-warning-ink hover:opacity-90"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-warning-border bg-warning-bg px-3.5 py-2 text-xs font-extrabold text-warning-ink hover:opacity-90 disabled:opacity-50"
                     >
-                      <Pause className="h-3.5 w-3.5" />
+                      {busyAction === 'pause_game' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Pause className="h-3.5 w-3.5" />
+                      )}
                       Pause
                     </button>
                     <button
+                      disabled={busyAction !== null}
                       onClick={() => sendHostAction('reveal_answer')}
-                      className="btn-arcade inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-4 py-2 text-xs font-extrabold text-white hover:bg-accent-hover"
+                      className="btn-arcade inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-4 py-2 text-xs font-extrabold text-white hover:bg-accent-hover disabled:opacity-60"
                     >
-                      <Eye className="h-3.5 w-3.5" />
+                      {busyAction === 'reveal_answer' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
                       Reveal Answer Now
                     </button>
                   </>
@@ -1511,15 +1585,21 @@ export function HostControlDashboard() {
                 {state.phase === 'PAUSED' && (
                   <>
                     <button
+                      disabled={busyAction !== null}
                       onClick={() => sendHostAction('resume_game')}
-                      className="btn-arcade inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-success-solid px-4 py-2 text-xs font-extrabold text-white hover:bg-success-solid-hover"
+                      className="btn-arcade inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-success-solid px-4 py-2 text-xs font-extrabold text-white hover:bg-success-solid-hover disabled:opacity-60"
                     >
-                      <Play className="h-3.5 w-3.5 fill-current" />
+                      {busyAction === 'resume_game' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                      )}
                       Resume Question
                     </button>
                     <button
+                      disabled={busyAction !== null}
                       onClick={() => sendHostAction('reveal_answer')}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt px-3.5 py-2 text-xs font-bold text-ink hover:bg-surface-hover"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt px-3.5 py-2 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-50"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       Reveal
@@ -1529,40 +1609,70 @@ export function HostControlDashboard() {
 
                 {state.phase === 'QUESTION_ENDED' && (
                   <button
+                    disabled={busyAction !== null}
                     onClick={() => sendHostAction('reveal_answer')}
-                    className="btn-arcade inline-flex min-h-[42px] items-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid px-5 py-2 text-sm font-extrabold text-white hover:bg-success-solid-hover"
+                    className="btn-arcade inline-flex min-h-[42px] items-center gap-2 rounded-xl border-2 border-black/15 bg-success-solid px-5 py-2 text-sm font-extrabold text-white hover:bg-success-solid-hover disabled:opacity-60"
                   >
-                    <Eye className="h-4 w-4" />
+                    {busyAction === 'reveal_answer' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
                     Reveal Correct Answer
                   </button>
                 )}
 
-                {state.phase === 'ANSWER_REVEALED' && (
-                  <>
-                    <button
-                      onClick={() => sendHostAction('show_leaderboard')}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-warning-border bg-warning-bg px-3.5 py-2 text-xs font-extrabold text-warning-ink hover:opacity-90"
-                    >
-                      <Trophy className="h-3.5 w-3.5" />
-                      Full Podium
-                    </button>
-                    <button
-                      onClick={() => sendHostAction('next_question')}
-                      className="btn-arcade inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-5 py-2 text-sm font-extrabold text-white hover:bg-accent-hover"
-                    >
-                      {isLastQuestion ? 'Finish & Final Podium' : 'Next Question'}
-                      <SkipForward className="h-4 w-4" />
-                    </button>
-                  </>
-                )}
+                {state.phase === 'ANSWER_REVEALED' && (() => {
+                  const willGoToLeaderboard =
+                    state.settings.showLeaderboardEachQ &&
+                    state.settings.mode !== 'PRACTICE' &&
+                    !isLastQuestion;
+                  return (
+                    <>
+                      {!willGoToLeaderboard && state.settings.mode !== 'PRACTICE' && (
+                        <button
+                          disabled={busyAction !== null}
+                          onClick={() => sendHostAction('show_leaderboard')}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-warning-border bg-warning-bg px-3.5 py-2 text-xs font-extrabold text-warning-ink hover:opacity-90 disabled:opacity-50"
+                        >
+                          <Trophy className="h-3.5 w-3.5" />
+                          Full Podium
+                        </button>
+                      )}
+                      <button
+                        disabled={busyAction !== null}
+                        onClick={() => sendHostAction('next_question')}
+                        className="btn-arcade inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-5 py-2 text-sm font-extrabold text-white hover:bg-accent-hover disabled:opacity-60"
+                      >
+                        {busyAction === 'next_question' ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : willGoToLeaderboard ? (
+                          <Trophy className="h-4 w-4" />
+                        ) : (
+                          <SkipForward className="h-4 w-4" />
+                        )}
+                        {isLastQuestion
+                          ? 'Finish & Final Podium'
+                          : willGoToLeaderboard
+                            ? 'Show Top 10 Standings'
+                            : 'Next Question'}
+                      </button>
+                    </>
+                  );
+                })()}
 
                 {state.phase === 'LEADERBOARD' && (
                   <button
+                    disabled={busyAction !== null}
                     onClick={() => sendHostAction('next_question')}
-                    className="btn-arcade inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-5 py-2 text-sm font-extrabold text-white hover:bg-accent-hover"
+                    className="btn-arcade inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-5 py-2 text-sm font-extrabold text-white hover:bg-accent-hover disabled:opacity-60"
                   >
+                    {busyAction === 'next_question' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <SkipForward className="h-4 w-4" />
+                    )}
                     {isLastQuestion ? 'Final Podium' : 'Launch Next Question'}
-                    <SkipForward className="h-4 w-4" />
                   </button>
                 )}
 
@@ -1583,18 +1693,18 @@ export function HostControlDashboard() {
               <motion.div
                 initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="card-pop theme-transition flex min-h-[360px] flex-col items-center justify-center rounded-3xl border-2 border-accent-border bg-surface p-8 text-center"
+                className="card-pop theme-transition flex min-h-[380px] flex-col items-center justify-center rounded-3xl border-2 border-accent-border bg-surface p-8 text-center"
               >
                 <span className="font-mono-pin rounded-full bg-accent-soft px-4 py-1 text-xs font-extrabold tracking-widest text-accent-ink uppercase">
                   Question {state.currentQuestionIndex + 1} of {state.totalQuestions}
                 </span>
-                <h2 className="mt-5 text-4xl font-black text-ink sm:text-5xl">
+                <h2 className="font-display mt-5 text-4xl font-black text-ink sm:text-5xl">
                   Get Ready!
                 </h2>
                 <p className="mt-3 text-sm font-semibold text-ink-muted">
-                  Players are locking eyes on their screens...
+                  Fingers on the buzzer — speed bonus is live!
                 </p>
-                <div className="mt-7 h-2.5 w-48 overflow-hidden rounded-full bg-surface-alt">
+                <div className="mt-7 h-3 w-56 overflow-hidden rounded-full bg-surface-alt">
                   <motion.div
                     initial={{ width: '100%' }}
                     animate={{ width: '0%' }}
@@ -1605,9 +1715,9 @@ export function HostControlDashboard() {
               </motion.div>
             ) : state.phase === 'LEADERBOARD' || state.phase === 'FINISHED' ? (
               /* LEADERBOARD & FINAL PODIUM STAGE */
-              <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-5 sm:p-7">
+              <div className="card-shadow theme-transition rounded-3xl border-2 border-line bg-surface p-5 sm:p-7">
                 <div className="flex items-center justify-between">
-                  <h2 className="flex items-center gap-2.5 text-xl font-black text-ink sm:text-2xl">
+                  <h2 className="font-display flex items-center gap-2.5 text-xl font-black text-ink sm:text-2xl">
                     <Trophy className="h-6 w-6 text-warning-solid" />
                     {state.phase === 'FINISHED' ? 'Final Championship Podium' : 'Top 10 Standings'}
                   </h2>
@@ -1667,13 +1777,18 @@ export function HostControlDashboard() {
                 </div>
               </div>
             ) : (
-              /* ACTIVE / ENDED / REVEALED QUESTION STAGE */
+              /* ACTIVE / ENDED / REVEALED ARCADE GAME-SHOW QUESTION STAGE */
               q && (
                 <>
-                  <div className="card-shadow theme-transition overflow-hidden rounded-3xl border border-line bg-surface">
+                  <motion.div
+                    key={q.id}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="card-pop theme-transition overflow-hidden rounded-3xl border-2 border-line bg-surface shadow-xl"
+                  >
                     {/* Edge-to-Edge Live Countdown Progress Bar */}
                     {state.timer.enabled && (
-                      <div className="h-2 w-full bg-surface-alt">
+                      <div className="h-2.5 w-full bg-surface-alt">
                         <div
                           className={`h-full transition-all duration-100 ${timerBarColor}`}
                           style={{ width: `${progress * 100}%` }}
@@ -1682,139 +1797,328 @@ export function HostControlDashboard() {
                     )}
 
                     <div className="p-5 sm:p-7">
-                      <div className="font-mono-pin flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-accent-ink uppercase">
-                        <span>
-                          Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
-                        </span>
-                        <span>
-                          {q.type.replace('_', ' ')} • {q.points} pts
-                        </span>
+                      {/* Hero Header: Question + Giant Radial Countdown Ring + Buzzer Gauge */}
+                      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono-pin rounded-full bg-accent px-3 py-0.5 text-[11px] font-black tracking-wider text-white uppercase">
+                              Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
+                            </span>
+                            <span className="font-mono-pin rounded-full border border-line bg-surface-alt px-3 py-0.5 text-[11px] font-bold text-ink-muted uppercase">
+                              {q.type.replace('_', ' ')} • {q.points} pts
+                            </span>
+                            {state.phase === 'PAUSED' && (
+                              <span className="rounded-full bg-warning-bg px-3 py-0.5 text-[11px] font-black text-warning-ink uppercase">
+                                Paused
+                              </span>
+                            )}
+                            {state.phase === 'QUESTION_ENDED' && (
+                              <span className="rounded-full bg-danger-bg px-3 py-0.5 text-[11px] font-black text-danger-ink uppercase">
+                                Time&apos;s Up!
+                              </span>
+                            )}
+                            {isRevealed && (
+                              <span className="rounded-full bg-success-bg px-3 py-0.5 text-[11px] font-black text-success-ink uppercase">
+                                Answer Revealed
+                              </span>
+                            )}
+                          </div>
+
+                          <h2 className="font-display mt-3.5 text-2xl leading-tight font-black text-ink sm:text-3xl 2xl:text-4xl">
+                            {q.title}
+                          </h2>
+                        </div>
+
+                        {/* Giant Animated Radial Countdown Ring + Buzzer Count */}
+                        <div className="flex shrink-0 items-center gap-4 self-start sm:self-center">
+                          {state.timer.enabled && (
+                            <motion.div
+                              animate={
+                                state.phase === 'QUESTION_ACTIVE' && seconds <= 5 && seconds > 0
+                                  ? { scale: [1, 1.09, 1] }
+                                  : { scale: 1 }
+                              }
+                              transition={{ duration: 0.55, repeat: Infinity }}
+                              className="relative flex h-24 w-24 items-center justify-center"
+                            >
+                              <svg className="h-24 w-24 -rotate-90" viewBox="0 0 84 84">
+                                <circle
+                                  cx="42"
+                                  cy="42"
+                                  r="36"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  className="text-surface-alt"
+                                  strokeWidth="8"
+                                />
+                                <circle
+                                  cx="42"
+                                  cy="42"
+                                  r="36"
+                                  fill="none"
+                                  stroke={ringStrokeColor}
+                                  strokeWidth="8"
+                                  strokeLinecap="round"
+                                  strokeDasharray={ringCircumference}
+                                  strokeDashoffset={ringDashOffset}
+                                  className="transition-all duration-100"
+                                />
+                              </svg>
+                              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                                <span
+                                  className={`font-mono-pin text-2xl font-black ${
+                                    seconds <= 5 ? 'text-danger-ink' : 'text-ink'
+                                  }`}
+                                >
+                                  {seconds}
+                                </span>
+                                <span className="text-[9px] font-extrabold tracking-widest text-ink-muted uppercase">
+                                  SEC
+                                </span>
+                              </div>
+                            </motion.div>
+                          )}
+
+                          {/* Live Buzzer Counter Badge */}
+                          <div className="flex min-w-[96px] flex-col items-center justify-center rounded-2xl border-2 border-line bg-surface-alt px-4 py-3 text-center">
+                            <span className="font-mono-pin text-2xl font-black text-ink">
+                              <CountUp to={stats?.answeredCount ?? 0} />
+                              <span className="text-sm font-bold text-ink-muted">
+                                /{stats?.totalParticipants ?? activePlayers.length}
+                              </span>
+                            </span>
+                            <span className="mt-0.5 text-[10px] font-extrabold tracking-wider text-accent-ink uppercase">
+                              Buzzed In
+                            </span>
+                          </div>
+                        </div>
                       </div>
 
-                      <h2 className="mt-3 text-xl font-black text-ink sm:text-2xl 2xl:text-3xl">
-                        {q.title}
-                      </h2>
-
                       {q.mediaUrl && q.mediaType === 'IMAGE' && (
-                        <img
-                          src={resolveMediaUrl(q.mediaUrl)}
-                          alt="Question"
-                          className="mt-4 max-h-64 rounded-2xl border border-line object-contain"
-                        />
+                        <div className="mt-5 flex justify-center rounded-2xl border border-line bg-surface-alt/60 p-3">
+                          <img
+                            src={resolveMediaUrl(q.mediaUrl)}
+                            alt="Question"
+                            className="max-h-72 rounded-xl object-contain"
+                          />
+                        </div>
                       )}
                       {q.mediaUrl && q.mediaType === 'VIDEO' && (
                         <video
                           src={resolveMediaUrl(q.mediaUrl)}
                           controls
                           playsInline
-                          className="mt-4 max-h-64 w-full rounded-2xl bg-black object-contain"
+                          className="mt-5 max-h-72 w-full rounded-2xl bg-black object-contain"
                         />
                       )}
 
-                      <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
-                        {q.options.map((opt, idx) => (
-                          <div
-                            key={opt.id}
-                            className={`flex items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3.5 text-sm font-extrabold sm:text-base ${
-                              opt.isCorrect
-                                ? 'border-success-border bg-success-bg text-success-ink'
-                                : 'border-line bg-surface-alt text-ink-muted'
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <span
-                                className="font-mono-pin flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-black text-white shadow-sm"
-                                style={{ backgroundColor: opt.color }}
-                              >
-                                {OPTION_LABELS[idx] ?? idx + 1}
-                              </span>
-                              <span className="truncate">{opt.text}</span>
-                            </div>
-                            {opt.isCorrect && (
-                              <CheckCircle2 className="h-5 w-5 shrink-0 text-success-ink" />
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                      {/* VIBRANT GAME-SHOW ANSWER TILES */}
+                      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                        {q.options.map((opt, idx) => {
+                          const dist = stats?.distribution.find((d) => d.optionId === opt.id);
+                          const isWinner = opt.isCorrect && showCorrectOnStage;
+                          const isDimmed = isRevealed && !opt.isCorrect;
 
-                  {/* Live Response Analytics */}
-                  {stats && (
-                    <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-5 sm:p-6">
-                      <div className="flex items-center justify-between">
+                          return (
+                            <motion.div
+                              key={opt.id}
+                              initial={{ opacity: 0, scale: 0.94, y: 10 }}
+                              animate={{
+                                opacity: isDimmed ? 0.36 : 1,
+                                scale: isWinner ? 1.02 : isDimmed ? 0.98 : 1,
+                                y: 0,
+                              }}
+                              transition={{ delay: idx * 0.05, type: 'spring', stiffness: 320, damping: 24 }}
+                              style={{ backgroundColor: opt.color }}
+                              className={`relative flex min-h-[76px] items-center justify-between gap-3 overflow-hidden rounded-2xl border-2 px-4 py-4 text-white shadow-md transition ${
+                                isWinner
+                                  ? 'border-white ring-4 ring-success-solid/70'
+                                  : 'border-black/20'
+                              }`}
+                            >
+                              {/* Subtle glossy top sheen */}
+                              <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/15 to-transparent" />
+
+                              <div className="relative z-10 flex min-w-0 items-center gap-3.5">
+                                <span className="font-mono-pin flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-black/25 text-base font-black text-white shadow-inner">
+                                  {OPTION_LABELS[idx] ?? idx + 1}
+                                </span>
+                                <span className="text-base leading-snug font-extrabold text-white drop-shadow-xs sm:text-lg">
+                                  {opt.text}
+                                </span>
+                              </div>
+
+                              <div className="relative z-10 flex shrink-0 items-center gap-2">
+                                {isRevealed && dist && (
+                                  <span className="font-mono-pin rounded-lg bg-black/30 px-2.5 py-1 text-xs font-black text-white">
+                                    {dist.count} ({dist.percentage}%)
+                                  </span>
+                                )}
+                                {isWinner && (
+                                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-emerald-600 shadow">
+                                    <Check className="h-5 w-5 stroke-[3]" />
+                                  </span>
+                                )}
+                              </div>
+                            </motion.div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Explanation Callout on Reveal */}
+                      {isRevealed && q.explanation && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="mt-5 rounded-2xl border-2 border-success-border bg-success-bg px-4 py-3 text-sm font-semibold text-success-ink"
+                        >
+                          <span className="font-black uppercase">Fun Fact / Explanation: </span>
+                          {q.explanation}
+                        </motion.div>
+                      )}
+                    </div>
+                  </motion.div>
+
+                  {/* LIVE BUZZER PARADE (Shows character avatars popping in as players lock answers!) */}
+                  {!isRevealed && (
+                    <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-ink uppercase">
-                          <BarChart3 className="h-4 w-4 text-accent-ink" />
-                          Live Answer Distribution
+                          <Zap className="h-4 w-4 text-accent-ink" />
+                          Live Buzzer Parade
                         </h3>
                         <span className="font-mono-pin text-xs font-bold text-ink-muted">
-                          {stats.answeredCount} / {stats.totalParticipants} submitted
+                          {answeredPlayers.length} / {activePlayers.length} locked in
                         </span>
                       </div>
 
-                      <div className="mt-4 grid grid-cols-2 gap-2.5 text-center sm:grid-cols-4">
-                        <div className="rounded-xl border border-line bg-surface-alt p-3">
-                          <div className="font-mono-pin text-xl font-black text-ink">
-                            <CountUp to={stats.answeredCount} />
-                          </div>
-                          <div className="text-[11px] font-semibold text-ink-muted">Answered</div>
+                      {/* Live fill progress bar */}
+                      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface-alt">
+                        <motion.div
+                          animate={{
+                            width: `${
+                              activePlayers.length > 0
+                                ? Math.round((answeredPlayers.length / activePlayers.length) * 100)
+                                : 0
+                            }%`,
+                          }}
+                          transition={{ type: 'spring', stiffness: 220, damping: 24 }}
+                          className="h-full rounded-full bg-success-solid"
+                        />
+                      </div>
+
+                      {answeredPlayers.length === 0 ? (
+                        <div className="mt-4 flex items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-surface-alt/50 py-5 text-xs font-bold text-ink-muted">
+                          <span className="h-2.5 w-2.5 animate-ping rounded-full bg-accent" />
+                          Waiting for the first challenger to hit the buzzer...
                         </div>
-                        <div className="rounded-xl border border-line bg-surface-alt p-3">
-                          <div className="font-mono-pin text-xl font-black text-ink-muted">
-                            {stats.unansweredCount}
-                          </div>
-                          <div className="text-[11px] font-semibold text-ink-muted">Waiting</div>
+                      ) : (
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <AnimatePresence mode="popLayout">
+                            {answeredPlayers.map((p) => (
+                              <motion.div
+                                key={p.id}
+                                layout
+                                initial={{ opacity: 0, scale: 0.6, y: 10 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.7 }}
+                                transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                                className="inline-flex items-center gap-2 rounded-full border-2 border-success-border bg-success-bg py-1 pr-3 pl-1.5 text-xs font-extrabold text-success-ink"
+                              >
+                                <PlayerAvatar avatarId={p.avatar} size="xs" />
+                                <span>{p.nickname}</span>
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              </motion.div>
+                            ))}
+                          </AnimatePresence>
                         </div>
-                        <div className="rounded-xl border border-success-border bg-success-bg p-3">
-                          <div className="font-mono-pin text-xl font-black text-success-ink">
-                            <CountUp to={stats.correctCount} />
-                          </div>
-                          <div className="text-[11px] font-semibold text-success-ink">Correct</div>
-                        </div>
-                        <div className="rounded-xl border border-danger-border bg-danger-bg p-3">
-                          <div className="font-mono-pin text-xl font-black text-danger-ink">
-                            {stats.incorrectCount}
-                          </div>
-                          <div className="text-[11px] font-semibold text-danger-ink">
-                            Incorrect
-                          </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* DRAMATIC VERTICAL ARCADE ANSWER PILLARS (on Reveal / Ended / or with Votes) */}
+                  {stats && (isRevealed || state.phase === 'QUESTION_ENDED' || stats.answeredCount > 0) && (
+                    <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-5 sm:p-6">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-ink uppercase">
+                          <BarChart3 className="h-4 w-4 text-accent-ink" />
+                          {isRevealed ? 'Official Round Breakdown' : 'Live Vote Breakdown'}
+                        </h3>
+                        <div className="flex items-center gap-2 text-xs font-bold">
+                          {showCorrectOnStage ? (
+                            <>
+                              <span className="rounded-lg bg-success-bg px-2.5 py-1 text-success-ink">
+                                {stats.correctCount} Correct
+                              </span>
+                              <span className="rounded-lg bg-danger-bg px-2.5 py-1 text-danger-ink">
+                                {stats.incorrectCount} Missed
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="rounded-lg bg-accent-soft px-2.5 py-1 text-accent-ink">
+                                {stats.answeredCount} Buzzed In
+                              </span>
+                              <span className="rounded-lg bg-surface-alt px-2.5 py-1 text-ink-muted">
+                                {stats.unansweredCount} Waiting
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
 
+                      {/* Vertical Rising Arcade Pillars */}
                       {stats.distribution.length > 0 && (
-                        <div className="mt-4 space-y-3">
-                          {stats.distribution.map((d, idx) => (
-                            <div key={d.optionId}>
-                              <div className="mb-1 flex items-center justify-between gap-2 text-xs font-bold">
-                                <span className="inline-flex min-w-0 items-center gap-1.5 text-ink">
-                                  <span className="font-mono-pin text-ink-subtle">
-                                    {OPTION_LABELS[idx] ?? idx + 1}.
+                        <div
+                          className="mt-6 grid items-end gap-3 sm:gap-4"
+                          style={{
+                            gridTemplateColumns: `repeat(${Math.min(stats.distribution.length, 6)}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {stats.distribution.map((d, idx) => {
+                            const maxPct = Math.max(
+                              ...stats.distribution.map((x) => x.percentage),
+                              10
+                            );
+                            const barHeightPx = Math.max(14, Math.round((d.percentage / maxPct) * 130));
+                            const showWin = d.isCorrect && showCorrectOnStage;
+
+                            return (
+                              <div key={d.optionId} className="flex flex-col items-center">
+                                <div className="mb-1.5 flex items-center gap-1 text-center">
+                                  {showWin && <CheckCircle2 className="h-4 w-4 text-success-solid" />}
+                                  <span className="font-mono-pin text-sm font-black text-ink sm:text-base">
+                                    {d.count}
                                   </span>
-                                  <span className="truncate">{d.text}</span>
-                                  {d.isCorrect && (
-                                    <Check className="h-3.5 w-3.5 shrink-0 text-success-ink" />
-                                  )}
+                                </div>
+                                <div className="flex h-[140px] w-full items-end justify-center rounded-2xl bg-surface-alt/70 p-2">
+                                  <motion.div
+                                    initial={{ height: 0 }}
+                                    animate={{ height: barHeightPx }}
+                                    transition={{ type: 'spring', stiffness: 180, damping: 20 }}
+                                    style={{ backgroundColor: d.color }}
+                                    className={`w-full max-w-[68px] rounded-xl shadow-md ${
+                                      showWin ? 'ring-3 ring-success-solid' : ''
+                                    }`}
+                                  />
+                                </div>
+                                <span
+                                  className="font-mono-pin mt-2 flex h-7 w-7 items-center justify-center rounded-lg text-xs font-black text-white"
+                                  style={{ backgroundColor: d.color }}
+                                >
+                                  {OPTION_LABELS[idx] ?? idx + 1}
                                 </span>
-                                <span className="font-mono-pin shrink-0 text-ink-muted">
-                                  {d.count} ({d.percentage}%)
+                                <span className="mt-1 w-full truncate text-center text-[11px] font-bold text-ink-muted">
+                                  {d.percentage}%
                                 </span>
                               </div>
-                              <div className="h-3 w-full overflow-hidden rounded-full bg-surface-alt">
-                                <div
-                                  className="h-full rounded-full transition-all duration-300"
-                                  style={{
-                                    width: `${d.percentage}%`,
-                                    backgroundColor: d.color,
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
 
                       {stats.shortAnswers.length > 0 && (
-                        <div className="mt-5 space-y-2">
+                        <div className="mt-5 space-y-2 border-t border-line pt-4">
                           <p className="text-xs font-bold text-ink-muted uppercase">
                             Text Responses (Click status to override)
                           </p>
@@ -1854,12 +2158,59 @@ export function HostControlDashboard() {
             )}
           </main>
 
-          {/* RIGHT SIDEBAR (4 cols): Compact Clock + Collapsible Advanced Deck + Live Roster */}
-          <aside
-            className={`space-y-4 lg:col-span-4 lg:block ${mobileTab === 'deck' ? 'block' : 'hidden'}`}
-          >
-            {/* Compact Clock & Collapsible Host Overrides */}
-            <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
+          {/* RIGHT SIDEBAR (4 cols — hidden in Projector Cinema Mode): Soundboard + Clock + Live Roster */}
+          {!projectorMode && (
+            <aside
+              className={`space-y-4 lg:col-span-4 lg:block ${mobileTab === 'deck' ? 'block' : 'hidden'}`}
+            >
+              {/* Interactive Host Game-Show Soundboard */}
+              <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
+                <h2 className="flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-ink-muted uppercase">
+                  <Volume2 className="h-3.5 w-3.5 text-accent-ink" />
+                  Host Soundboard
+                </h2>
+                <div className="mt-2.5 grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => triggerSoundboard('drumroll')}
+                    className={`btn-arcade flex min-h-[42px] flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                      sfxFlash === 'drumroll'
+                        ? 'border-accent bg-accent text-white'
+                        : 'border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'
+                    }`}
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>Drumroll</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerSoundboard('horn')}
+                    className={`btn-arcade flex min-h-[42px] flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                      sfxFlash === 'horn'
+                        ? 'border-accent bg-accent text-white'
+                        : 'border-accent-border bg-accent-soft text-accent-ink hover:bg-accent hover:text-white'
+                    }`}
+                  >
+                    <Megaphone className="h-3.5 w-3.5" />
+                    <span>Airhorn</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerSoundboard('cheer')}
+                    className={`btn-arcade flex min-h-[42px] flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                      sfxFlash === 'cheer'
+                        ? 'border-success-solid bg-success-solid text-white'
+                        : 'border-success-border bg-success-bg text-success-ink hover:opacity-90'
+                    }`}
+                  >
+                    <Trophy className="h-3.5 w-3.5" />
+                    <span>Cheer</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Clock & Collapsible Host Overrides */}
+              <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-ink-muted uppercase">
                   <Clock className="h-3.5 w-3.5 text-accent-ink" />
@@ -2102,6 +2453,7 @@ export function HostControlDashboard() {
               </div>
             </div>
           </aside>
+          )}
         </div>
       )}
 
