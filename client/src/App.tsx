@@ -9,6 +9,7 @@ import { HostDashboard } from './pages/HostDashboard';
 import { QuizEditorPage } from './pages/QuizEditorPage';
 import { GameSettingsPage } from './pages/GameSettingsPage';
 import { HostControlDashboard } from './pages/HostControlDashboard';
+import { SessionReportPage } from './pages/SessionReportPage';
 import { PlayerGamePage } from './pages/PlayerGamePage';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { SettingsPage } from './pages/SettingsPage';
@@ -76,6 +77,14 @@ export function App() {
               element={
                 <ProtectedRoute>
                   <HostControlDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/host/session/:sessionId/report"
+              element={
+                <ProtectedRoute>
+                  <SessionReportPage />
                 </ProtectedRoute>
               }
             />

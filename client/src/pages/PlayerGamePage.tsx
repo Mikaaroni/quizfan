@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
+  ArrowRight,
   BarChart3,
   CheckCircle2,
   Clock,
@@ -13,12 +14,17 @@ import {
   Megaphone,
   MessageCircle,
   RefreshCw,
+  RotateCcw,
+  Scissors,
   Send,
+  Shield,
   Swords,
+  TrendingUp,
   Trophy,
   Users,
   WifiOff,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import {
   AVATAR_PRESETS,
@@ -28,6 +34,7 @@ import {
   type GameStateSyncPayload,
   type LeaderboardEntryDTO,
   type LobbyActionKind,
+  type PowerUpKind,
   type RealtimeSessionEvent,
   type TeamDTO,
 } from '@quiz-platform/shared';
@@ -58,6 +65,30 @@ const PLAYER_TOKEN_KEY = 'quizfan_participant_token';
 const PLAYER_PIN_KEY = 'quizfan_participant_pin';
 
 const PRESET_BY_ID = new Map(AVATAR_PRESETS.map((p) => [p.id, p]));
+
+const POWERUP_META: Record<
+  PowerUpKind,
+  { label: string; desc: string; Icon: typeof Zap; colorClass: string }
+> = {
+  DOUBLE_POINTS: {
+    label: '2X Boost',
+    desc: 'Double points on this question',
+    Icon: Zap,
+    colorClass: 'border-amber-400 bg-amber-400/20 text-amber-700 dark:text-amber-300',
+  },
+  FIFTY_FIFTY: {
+    label: '50-50',
+    desc: 'Eliminate 2 wrong choices',
+    Icon: Scissors,
+    colorClass: 'border-sky-400 bg-sky-400/20 text-sky-700 dark:text-sky-300',
+  },
+  STREAK_SHIELD: {
+    label: 'Streak Shield',
+    desc: 'Protects your streak if you miss',
+    Icon: Shield,
+    colorClass: 'border-emerald-400 bg-emerald-400/20 text-emerald-700 dark:text-emerald-300',
+  },
+};
 
 interface PlayerFeedItem {
   id: string;
@@ -213,6 +244,8 @@ export function PlayerGamePage() {
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
   const [textAnswer, setTextAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [advancingSelf, setAdvancingSelf] = useState(false);
+  const [activatingPowerUp, setActivatingPowerUp] = useState<PowerUpKind | null>(null);
   const [rejoining, setRejoining] = useState(false);
   const [checkingPin, setCheckingPin] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -526,12 +559,19 @@ export function PlayerGamePage() {
       reconcileTimerRef.current = window.setTimeout(() => fetchPlayerState(participantToken), delay);
     } else if (
       state.phase === 'QUESTION_ACTIVE' &&
+      !state.isSelfPaced &&
       state.timer.enabled &&
       state.timer.isRunning &&
       !state.timer.isPaused &&
       state.timer.endsAt
     ) {
       const delay = Math.max(80, state.timer.endsAt - (Date.now() + offset) + 180);
+      reconcileTimerRef.current = window.setTimeout(() => fetchPlayerState(participantToken), delay);
+    } else if (
+      (state.phase === 'ANSWER_REVEALED' || state.phase === 'LEADERBOARD') &&
+      state.timer.phaseEndsAt
+    ) {
+      const delay = Math.max(100, state.timer.phaseEndsAt - (Date.now() + offset) + 180);
       reconcileTimerRef.current = window.setTimeout(() => fetchPlayerState(participantToken), delay);
     }
 
@@ -543,8 +583,10 @@ export function PlayerGamePage() {
     };
   }, [
     state?.phase,
+    state?.isSelfPaced,
     state?.timer.countdownEndsAt,
     state?.timer.endsAt,
+    state?.timer.phaseEndsAt,
     state?.timer.isRunning,
     state?.timer.isPaused,
     state?.timer.enabled,
@@ -728,30 +770,103 @@ export function PlayerGamePage() {
   };
 
   const submitAnswer = async (optionIds: string[], text?: string) => {
-    if (!participantToken || !state?.playerQuestion || submitting || state.selfAnswered) return;
+    if (!participantToken || !state?.playerQuestion || submitting) return;
+    if (!state.isRedemptionActive && state.selfAnswered) return;
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetchParticipant<{ accepted: boolean; state: GameStateSyncPayload }>(
-        '/api/sessions/player/answer',
-        participantToken,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            questionId: state.playerQuestion.id,
-            selectedOptionIds: optionIds,
-            textAnswer: text,
-          }),
-        }
-      );
+      const endpoint = state.isRedemptionActive
+        ? '/api/sessions/player/redemption'
+        : '/api/sessions/player/answer';
+      const res = await apiFetchParticipant<{
+        accepted: boolean;
+        isCorrect?: boolean;
+        state: GameStateSyncPayload;
+      }>(endpoint, participantToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          questionId: state.playerQuestion.id,
+          selectedOptionIds: optionIds,
+          textAnswer: text,
+        }),
+      });
       if (!state.self?.isMuted) {
-        soundEngine.playSubmit(state.settings.sfxEnabled);
+        if (state.isSelfPaced || state.isRedemptionActive) {
+          const correct = res.isCorrect ?? res.state.selfResult?.isCorrect;
+          if (correct) soundEngine.playCorrect(state.settings.sfxEnabled);
+          else soundEngine.playWrong(state.settings.sfxEnabled);
+        } else {
+          soundEngine.playSubmit(state.settings.sfxEnabled);
+        }
       }
+      setSelectedOptionIds([]);
+      setTextAnswer('');
       applyNextState(res.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit answer');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleActivatePowerUp = async (kind: PowerUpKind) => {
+    if (!participantToken || activatingPowerUp) return;
+    setActivatingPowerUp(kind);
+    setError(null);
+    try {
+      const res = await apiFetchParticipant<{ state: GameStateSyncPayload }>(
+        '/api/sessions/player/powerup',
+        participantToken,
+        {
+          method: 'POST',
+          body: JSON.stringify({ kind }),
+        }
+      );
+      if (!state?.self?.isMuted) {
+        soundEngine.playReaction(state?.settings.sfxEnabled ?? true);
+      }
+      applyNextState(res.state);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not activate power-up');
+    } finally {
+      setActivatingPowerUp(null);
+    }
+  };
+
+  const handleSelfPacedNext = async () => {
+    if (!participantToken || advancingSelf) return;
+    setAdvancingSelf(true);
+    setError(null);
+    try {
+      const res = await apiFetchParticipant<{ state: GameStateSyncPayload }>(
+        '/api/sessions/player/next',
+        participantToken,
+        { method: 'POST' }
+      );
+      setSelectedOptionIds([]);
+      setTextAnswer('');
+      applyNextState(res.state);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not advance to next question');
+    } finally {
+      setAdvancingSelf(false);
+    }
+  };
+
+  const handleSelfPacedFinish = async () => {
+    if (!participantToken || advancingSelf) return;
+    setAdvancingSelf(true);
+    try {
+      const res = await apiFetchParticipant<{ state: GameStateSyncPayload }>(
+        '/api/sessions/player/finish',
+        participantToken,
+        { method: 'POST' }
+      );
+      applyNextState(res.state);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not finish session');
+    } finally {
+      setAdvancingSelf(false);
     }
   };
 
@@ -1453,11 +1568,17 @@ export function PlayerGamePage() {
             <h1 className="font-display mt-2 text-2xl font-extrabold text-ink sm:text-3xl">
               <SplitText text={state.phase === 'FINISHED' ? 'Final Standings' : 'Top 10 Standings'} />
             </h1>
-            <div className="mt-4 flex justify-center gap-8 border-b border-line pb-4">
+            <div className="mt-4 flex justify-center gap-6 border-b border-line pb-4">
               <div>
                 <div className="text-[11px] font-bold text-ink-muted uppercase">Your Score</div>
                 <div className="font-mono-pin text-2xl font-extrabold text-success-ink">
                   <CountUp to={state.self?.score ?? 0} />
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-ink-muted uppercase">Accuracy</div>
+                <div className="font-mono-pin text-2xl font-extrabold text-accent-ink">
+                  {state.self?.accuracyPct ?? 0}%
                 </div>
               </div>
               {state.settings.mode !== 'PRACTICE' && (
@@ -1472,7 +1593,12 @@ export function PlayerGamePage() {
 
             {state.leaderboard && state.leaderboard.length > 0 && (
               <div className="mt-3">
-                <ArcadePodium entries={state.leaderboard} selfId={state.self?.id} />
+                <ArcadePodium
+                  entries={state.leaderboard}
+                  selfId={state.self?.id}
+                  ceremony={state.phase === 'FINISHED'}
+                  sfxEnabled={Boolean(state.settings.sfxEnabled && !state.self?.isMuted)}
+                />
               </div>
             )}
           </div>
@@ -1503,17 +1629,76 @@ export function PlayerGamePage() {
     );
   }
 
-  // 5. ANSWER REVEALED — INSTANT RESULT + LIVE TOP 10 RANKINGS RIGHT AFTER EVERY QUESTION
-  if (state.phase === 'ANSWER_REVEALED' && state.selfResult) {
+  // 4B. SELF-PACED FINISHER SCREEN (Waiting for Host to end race)
+  if (state.isSelfPaced && state.self?.isFinished) {
+    return (
+      <div className="theme-transition min-h-dvh bg-page px-4 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] text-ink">
+        <ConfettiBurst active />
+        <div className="mx-auto max-w-lg space-y-5">
+          <div className="flex justify-end">
+            <ThemeSelector variant="compact" />
+          </div>
+
+          <div className="card-pop rounded-2xl border-2 border-ink bg-surface p-6 text-center dark:border-line-strong">
+            <CheckCircle2 className="mx-auto h-11 w-11 text-success-solid" />
+            <h1 className="font-display mt-2 text-2xl font-extrabold text-ink sm:text-3xl">
+              You Finished the Race!
+            </h1>
+            <p className="mt-1 text-xs font-semibold text-ink-muted">
+              Watch the live standings while others wrap up...
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-4">
+              <div>
+                <div className="text-[10px] font-bold text-ink-muted uppercase">Score</div>
+                <div className="font-mono-pin text-xl font-black text-success-ink">
+                  <CountUp to={state.self.score} />
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-bold text-ink-muted uppercase">Accuracy</div>
+                <div className="font-mono-pin text-xl font-black text-accent-ink">
+                  {state.self.accuracyPct}%
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-bold text-ink-muted uppercase">Live Rank</div>
+                <div className="font-mono-pin text-xl font-black text-warning-ink">
+                  #{state.self.rank || '-'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {state.leaderboard && state.leaderboard.length > 0 && state.settings.mode !== 'PRACTICE' && (
+            <TopTenBoard
+              entries={state.leaderboard}
+              selfId={state.self.id}
+              title="Live Race Top 10"
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 5. ANSWER REVEALED (Synced OR Self-Paced Immediate Feedback)
+  const showSelfPacedResult =
+    state.isSelfPaced && state.selfAnswered && Boolean(state.selfResult) && !state.isRedemptionActive;
+
+  if ((state.phase === 'ANSWER_REVEALED' || showSelfPacedResult) && state.selfResult) {
+    const res = state.selfResult;
+    const earnedMeta = res.powerUpEarned ? POWERUP_META[res.powerUpEarned] : null;
+    const EarnedIcon = earnedMeta?.Icon;
+
     return (
       <div
         className={`theme-transition relative min-h-dvh px-4 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] ${
-          state.selfResult.isCorrect
+          res.isCorrect
             ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-white'
             : 'bg-red-50 text-red-950 dark:bg-red-950 dark:text-white'
         }`}
       >
-        <ConfettiBurst active={state.selfResult.isCorrect} />
+        <ConfettiBurst active={res.isCorrect} />
 
         <div className="mx-auto flex w-full max-w-lg flex-col items-center space-y-5 pt-4 text-center">
           <motion.div
@@ -1521,7 +1706,7 @@ export function PlayerGamePage() {
             animate={{ scale: 1, rotate: 0 }}
             transition={{ type: 'spring', stiffness: 320, damping: 16 }}
           >
-            {state.selfResult.isCorrect ? (
+            {res.isCorrect ? (
               <CheckCircle2 className="h-14 w-14 text-emerald-600 dark:text-emerald-400" />
             ) : (
               <XCircle className="h-14 w-14 text-red-600 dark:text-red-400" />
@@ -1530,28 +1715,119 @@ export function PlayerGamePage() {
 
           <div>
             <h1 className="font-display text-3xl font-extrabold sm:text-4xl">
-              <SplitText text={state.selfResult.isCorrect ? 'Spot On!' : 'Not Quite!'} />
+              <SplitText text={res.isCorrect ? 'Spot On!' : 'Not Quite!'} />
             </h1>
-            <div className="mt-2 flex items-center justify-center gap-3">
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
               <span className="font-mono-pin text-2xl font-extrabold text-amber-600 dark:text-amber-300">
-                <CountUp to={state.selfResult.pointsAwarded} prefix="+" suffix=" pts" />
+                <CountUp to={res.pointsAwarded} prefix="+" suffix=" pts" />
               </span>
+              {res.wasDoubleFinale && res.isCorrect && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-black text-white uppercase">
+                  <Zap className="h-3 w-3 fill-current" />
+                  2X Finale
+                </span>
+              )}
+              {res.wasDoubleBoost && res.isCorrect && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-orange-600 px-2.5 py-0.5 text-xs font-black text-white uppercase">
+                  <Zap className="h-3 w-3 fill-current" />
+                  2X Boost
+                </span>
+              )}
               {(state.self?.streak ?? 0) >= 2 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-xs font-extrabold text-white">
                   <Flame className="h-3.5 w-3.5" />
                   {state.self?.streak} Streak
                 </span>
               )}
+              {res.shieldSavedStreak && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                  <Shield className="h-3.5 w-3.5" />
+                  Streak Saved!
+                </span>
+              )}
             </div>
-            <div className="tabular-nums mt-2 text-sm font-semibold opacity-90">
-              Total Score: <span className="font-extrabold">{state.self?.score ?? 0}</span>
-              {state.settings.mode !== 'PRACTICE' && ` • Rank #${state.self?.rank || '-'}`}
+
+            {/* Accuracy % + Rank-Climb + Score Strip */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs font-bold">
+              <span className="rounded-full bg-black/10 px-3 py-1 dark:bg-white/10">
+                Score: <span className="font-mono-pin font-black">{state.self?.score ?? 0}</span>
+              </span>
+              <span className="rounded-full bg-black/10 px-3 py-1 dark:bg-white/10">
+                Accuracy: <span className="font-mono-pin font-black">{res.accuracyPct}%</span>
+              </span>
+              {state.settings.mode !== 'PRACTICE' && (
+                <span className="rounded-full bg-black/10 px-3 py-1 dark:bg-white/10">
+                  Rank <span className="font-mono-pin font-black">#{state.self?.rank || '-'}</span>
+                </span>
+              )}
+              {res.rankDelta > 0 && state.settings.mode !== 'PRACTICE' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1 text-white shadow">
+                  <TrendingUp className="h-3.5 w-3.5" />
+                  Up {res.rankDelta} {res.rankDelta === 1 ? 'place' : 'places'}!
+                </span>
+              )}
             </div>
+
+            {/* Rival-Chasing Callout */}
+            {res.rivalAhead && state.settings.mode !== 'PRACTICE' && (
+              <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-black/10 px-3.5 py-1.5 text-xs font-extrabold dark:bg-white/10">
+                <Crosshair className="h-3.5 w-3.5 text-amber-500" />
+                Only{' '}
+                <span className="font-mono-pin text-amber-600 dark:text-amber-300">
+                  {res.rivalAhead.pointsBehind} pts
+                </span>{' '}
+                behind #{res.rivalAhead.rank} {res.rivalAhead.nickname}!
+              </div>
+            )}
           </div>
 
-          {state.selfResult.explanation && (
+          {/* Power-Up Unlocked Reward Banner */}
+          {earnedMeta && EarnedIcon && (
+            <motion.div
+              initial={{ scale: 0.85, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-surface px-4 py-3 text-left text-ink shadow-lg"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/20 text-amber-600 dark:text-amber-300">
+                  <EarnedIcon className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-[10px] font-black tracking-wider text-amber-600 uppercase dark:text-amber-300">
+                    Power-Up Unlocked!
+                  </div>
+                  <div className="text-sm font-black text-ink">{earnedMeta.label}</div>
+                  <div className="text-xs text-ink-muted">{earnedMeta.desc}</div>
+                </div>
+              </div>
+              <span className="rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-black text-white uppercase">
+                Ready
+              </span>
+            </motion.div>
+          )}
+
+          {/* Self-Paced Next Question Button */}
+          {showSelfPacedResult && (
+            <button
+              type="button"
+              disabled={advancingSelf}
+              onClick={() => void handleSelfPacedNext()}
+              className="btn-arcade inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-black/15 bg-accent px-6 py-3.5 text-base font-black text-white shadow-lg hover:bg-accent-hover disabled:opacity-60"
+            >
+              {advancingSelf ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <ArrowRight className="h-5 w-5" />
+              )}
+              {state.currentQuestionIndex + 1 >= state.totalQuestions
+                ? 'Continue to Finish'
+                : `Next Question (${state.currentQuestionIndex + 2} / ${state.totalQuestions})`}
+            </button>
+          )}
+
+          {res.explanation && (
             <div className="card-shadow w-full rounded-xl border-2 border-line bg-surface p-4 text-sm font-medium text-ink">
-              {state.selfResult.explanation}
+              {res.explanation}
             </div>
           )}
 
@@ -1714,10 +1990,53 @@ export function PlayerGamePage() {
         ) : (
           q && (
             <div className="space-y-5 sm:space-y-6">
+              {/* Redemption Shot Banner OR 2X Finale Banner */}
+              {state.isRedemptionActive ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amber-400 bg-amber-400/15 px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <RotateCcw className="h-5 w-5 text-amber-600 dark:text-amber-300" />
+                    <div>
+                      <div className="text-xs font-black tracking-wider text-amber-700 uppercase dark:text-amber-300">
+                        Redemption Question!
+                      </div>
+                      <div className="text-xs font-semibold text-ink-muted">
+                        Retry this missed question for 50% points &amp; higher accuracy!
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={advancingSelf}
+                    onClick={() => void handleSelfPacedFinish()}
+                    className="rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted hover:text-ink"
+                  >
+                    Skip &amp; Finish
+                  </button>
+                </div>
+              ) : (
+                state.isDoubleFinale && (
+                  <div className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 px-4 py-2 text-center text-xs font-black tracking-widest text-white uppercase shadow">
+                    <Zap className="h-4 w-4 fill-current" />
+                    2X Finale — Double Points!
+                    <Zap className="h-4 w-4 fill-current" />
+                  </div>
+                )
+              )}
+
               <div>
-                <span className="font-mono-pin inline-block rounded-md bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-ink uppercase">
-                  Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono-pin inline-block rounded-md bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-ink uppercase">
+                    {state.isRedemptionActive
+                      ? 'Redemption Round'
+                      : `Question ${state.currentQuestionIndex + 1} / ${state.totalQuestions}`}
+                  </span>
+                  {state.self?.activePowerUp && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3 py-1 text-[11px] font-black text-white uppercase shadow">
+                      <Zap className="h-3.5 w-3.5 fill-current" />
+                      {POWERUP_META[state.self.activePowerUp].label} Armed!
+                    </span>
+                  )}
+                </div>
                 <h2 className="font-display mt-3 text-xl font-extrabold text-ink sm:text-2xl lg:text-3xl">
                   {q.title}
                 </h2>
@@ -1737,6 +2056,43 @@ export function PlayerGamePage() {
                   />
                 )}
               </div>
+
+              {/* Arcade Power-Up Dock */}
+              {!state.isRedemptionActive &&
+                state.settings.powerUpsEnabled &&
+                !state.self?.activePowerUp &&
+                (state.self?.powerUps?.length ?? 0) > 0 && (
+                  <div className="rounded-2xl border-2 border-line bg-surface p-3">
+                    <div className="mb-2 text-[10px] font-black tracking-wider text-ink-muted uppercase">
+                      Activate a Power-Up Before Answering
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {state.self!.powerUps.map((kind, i) => {
+                        const meta = POWERUP_META[kind];
+                        const IconComp = meta.Icon;
+                        const disabled5050 =
+                          kind === 'FIFTY_FIFTY' &&
+                          (q.type === 'SHORT_ANSWER' || q.options.length < 3);
+                        return (
+                          <button
+                            key={`${kind}-${i}`}
+                            type="button"
+                            disabled={activatingPowerUp !== null || disabled5050}
+                            onClick={() => void handleActivatePowerUp(kind)}
+                            className={`btn-arcade inline-flex min-h-[40px] items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition disabled:opacity-40 ${meta.colorClass}`}
+                          >
+                            {activatingPowerUp === kind ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <IconComp className="h-3.5 w-3.5" />
+                            )}
+                            <span>{meta.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
               {q.type === 'SHORT_ANSWER' ? (
                 <form
@@ -1768,12 +2124,13 @@ export function PlayerGamePage() {
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {q.options.map((opt, idx) => {
+                      const eliminated = state.eliminatedOptionIds?.includes(opt.id) ?? false;
                       const active = selectedOptionIds.includes(opt.id);
                       return (
                         <button
                           key={opt.id}
                           type="button"
-                          disabled={submitting}
+                          disabled={submitting || eliminated}
                           onClick={() =>
                             setSelectedOptionIds((prev) =>
                               prev.includes(opt.id)
@@ -1782,9 +2139,11 @@ export function PlayerGamePage() {
                             )
                           }
                           className={`btn-arcade flex min-h-[68px] items-center gap-3 rounded-xl border-2 border-black/20 p-4 text-left text-base font-extrabold text-white sm:min-h-[80px] sm:p-5 ${
-                            active
-                              ? 'ring-4 ring-ink ring-offset-2 ring-offset-page'
-                              : 'opacity-95 hover:opacity-100'
+                            eliminated
+                              ? 'line-through opacity-25 grayscale'
+                              : active
+                                ? 'ring-4 ring-ink ring-offset-2 ring-offset-page'
+                                : 'opacity-95 hover:opacity-100'
                           }`}
                           style={{ backgroundColor: opt.color }}
                         >
@@ -1809,21 +2168,28 @@ export function PlayerGamePage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {q.options.map((opt, idx) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => submitAnswer([opt.id])}
-                      className="btn-arcade flex min-h-[70px] items-center gap-3.5 rounded-xl border-2 border-black/20 p-4 text-left text-base font-extrabold text-white disabled:opacity-60 sm:min-h-[88px] sm:p-5 sm:text-lg"
-                      style={{ backgroundColor: opt.color }}
-                    >
-                      <span className="font-mono-pin flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black/25 text-sm font-bold">
-                        {OPTION_LABELS[idx] ?? idx + 1}
-                      </span>
-                      <span>{opt.text}</span>
-                    </button>
-                  ))}
+                  {q.options.map((opt, idx) => {
+                    const eliminated = state.eliminatedOptionIds?.includes(opt.id) ?? false;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={submitting || eliminated}
+                        onClick={() => submitAnswer([opt.id])}
+                        className={`btn-arcade flex min-h-[70px] items-center gap-3.5 rounded-xl border-2 border-black/20 p-4 text-left text-base font-extrabold text-white sm:min-h-[88px] sm:p-5 sm:text-lg ${
+                          eliminated
+                            ? 'line-through opacity-25 grayscale'
+                            : 'disabled:opacity-60'
+                        }`}
+                        style={{ backgroundColor: opt.color }}
+                      >
+                        <span className="font-mono-pin flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black/25 text-sm font-bold">
+                          {OPTION_LABELS[idx] ?? idx + 1}
+                        </span>
+                        <span>{opt.text}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

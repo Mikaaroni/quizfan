@@ -7,26 +7,36 @@ import { ThemeSelect } from '../components/ThemeSelect';
 import { apiFetch } from '../lib/api';
 import { SpotlightCard } from '../components/reactbits/SpotlightCard';
 
-const MODES: Array<{ id: GameMode; title: string; desc: string }> = [
+const MODES: Array<{ id: GameMode; title: string; badge: string; desc: string }> = [
   {
     id: 'CLASSIC',
-    title: 'Classic',
-    desc: 'Individual competition with speed-weighted scoring and live standings.',
+    title: 'Classic Live',
+    badge: 'Kahoot-Style',
+    desc: 'Synced big-screen pace with speed bonuses, 2X Finale, and live Top 10 rankings.',
+  },
+  {
+    id: 'SELF_PACED',
+    title: 'Self-Paced Race',
+    badge: 'Wayground-Style',
+    desc: 'Players race through questions at their own speed with Power-Ups & Redemption.',
   },
   {
     id: 'TEAM',
-    title: 'Team',
-    desc: 'Players join squads and contribute points to collective team totals.',
+    title: 'Team Battle',
+    badge: 'Synced Squads',
+    desc: 'Players join squads and pool points toward collective team victory.',
   },
   {
     id: 'PRACTICE',
     title: 'Practice',
-    desc: 'Ungraded walkthrough without public rankings or competitive pressure.',
+    badge: 'Self-Paced',
+    desc: 'Ungraded self-paced walkthrough without competitive rankings or pressure.',
   },
   {
     id: 'HOST_CONTROLLED',
     title: 'Host-Controlled',
-    desc: 'Manual pacing at every step with automatic question transitions disabled.',
+    badge: 'Manual Pace',
+    desc: 'Full manual pacing at every step with automatic transitions disabled.',
   },
 ];
 
@@ -35,29 +45,32 @@ const RULE_GROUPS: Array<{
   items: Array<[keyof GameSettingsDTO, string, string]>;
 }> = [
   {
-    heading: 'Scoring & Order',
+    heading: 'Game-Show & Power-Ups',
     items: [
+      ['powerUpsEnabled', 'Arcade Power-Ups', 'Earn 2X Boost, 50-50 Eraser & Streak Shield on every 2-streak'],
+      ['doubleFinaleEnabled', '2X Finale (Last Question)', 'Final question awards double points for dramatic comebacks'],
+      ['redemptionEnabled', 'Redemption Question', 'Self-Paced players can retry 1 missed question for half points'],
       ['speedScoring', 'Speed-Based Scoring', 'Faster correct responses earn up to 50% speed bonus'],
-      ['randomizeQuestions', 'Randomize Question Order', 'Shuffle sequence when session starts'],
-      ['randomizeOptions', 'Randomize Answer Choices', 'Shuffle option positions per question'],
-      ['showLeaderboardEachQ', 'Leaderboard Between Questions', 'Show standings after each reveal'],
     ],
   },
   {
-    heading: 'Access & Moderation',
+    heading: 'Order & Standings',
     items: [
-      ['allowLateJoin', 'Allow Late Joining', 'Participants can enter after question 1 begins'],
-      ['requireApproval', 'Host Approval Queue', 'Hold incoming players until approved manually'],
+      ['randomizeQuestions', 'Randomize Question Order', 'Shuffle sequence when session starts'],
+      ['randomizeOptions', 'Randomize Answer Choices', 'Shuffle option positions identically for host & players'],
+      ['showLeaderboardEachQ', 'Leaderboard Between Questions', 'Show Top 10 podium stage after each reveal'],
       ['showNicknames', 'Display Nicknames', 'Show participant names on public leaderboards'],
     ],
   },
   {
-    heading: 'Pacing & Audio',
+    heading: 'Access, Pacing & Audio',
     items: [
-      ['autoAdvance', 'Auto-Reveal on Timeout', 'Reveal answers automatically when clock hits zero'],
+      ['autoAdvance', 'Hands-Free Autoplay Loop', 'Auto-flow Reveal -> Standings -> Next Question automatically'],
+      ['allowLateJoin', 'Allow Late Joining', 'Participants can enter after question 1 begins'],
+      ['requireApproval', 'Host Approval Queue', 'Hold incoming players until approved manually'],
       ['allowAnswerReview', 'Answer Explanations', 'Display explanations to participants on reveal'],
       ['musicEnabled', 'Background Music', 'Enable subtle lobby and active-round synthesizer'],
-      ['sfxEnabled', 'Sound Effects', 'Play submission and answer reveal chimes'],
+      ['sfxEnabled', 'Sound Effects', 'Play join chimes, soundboard & reveal effects'],
     ],
   },
 ];
@@ -82,6 +95,9 @@ export function GameSettingsPage() {
     showNicknames: true,
     autoAdvance: false,
     allowAnswerReview: true,
+    powerUpsEnabled: true,
+    redemptionEnabled: true,
+    doubleFinaleEnabled: true,
     teamCount: 2,
   });
   const [launching, setLaunching] = useState(false);
@@ -151,7 +167,7 @@ export function GameSettingsPage() {
             <Layers className="h-4 w-4 text-accent-ink" />
             Session Mode
           </h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {MODES.map((m) => (
               <SpotlightCard
                 key={m.id}
@@ -166,8 +182,13 @@ export function GameSettingsPage() {
                   onClick={() => setSettings({ ...settings, mode: m.id })}
                   className="h-full w-full p-4 text-left"
                 >
-                  <div className="font-display text-base font-extrabold text-ink">{m.title}</div>
-                  <div className="mt-1 text-xs leading-relaxed text-ink-muted">{m.desc}</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-display text-base font-extrabold text-ink">{m.title}</div>
+                    <span className="rounded-md bg-surface-alt px-2 py-0.5 text-[10px] font-extrabold text-accent-ink uppercase">
+                      {m.badge}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xs leading-relaxed text-ink-muted">{m.desc}</div>
                 </button>
               </SpotlightCard>
             ))}

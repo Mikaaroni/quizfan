@@ -183,7 +183,15 @@ export const reorderQuestionsSchema = z.object({
   questionIds: z.array(z.string().min(1)).min(1),
 });
 
-export const gameModeSchema = z.enum(['CLASSIC', 'TEAM', 'PRACTICE', 'HOST_CONTROLLED']);
+export const gameModeSchema = z.enum([
+  'CLASSIC',
+  'SELF_PACED',
+  'TEAM',
+  'PRACTICE',
+  'HOST_CONTROLLED',
+]);
+
+export const powerUpKindSchema = z.enum(['DOUBLE_POINTS', 'FIFTY_FIFTY', 'STREAK_SHIELD']);
 
 export const gameSettingsSchema = z.object({
   mode: gameModeSchema.default('CLASSIC'),
@@ -201,6 +209,9 @@ export const gameSettingsSchema = z.object({
   showNicknames: z.boolean().default(true),
   autoAdvance: z.boolean().default(false),
   allowAnswerReview: z.boolean().default(true),
+  powerUpsEnabled: z.boolean().default(true),
+  redemptionEnabled: z.boolean().default(true),
+  doubleFinaleEnabled: z.boolean().default(true),
   teamCount: z.number().int().min(2).max(4).optional().default(2),
 });
 

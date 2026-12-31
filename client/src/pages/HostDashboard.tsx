@@ -343,13 +343,21 @@ export function HostDashboard() {
                       {s.status}
                     </span>
                   </div>
-                  <button
-                    onClick={() => navigate(`/host/session/${s.id}`)}
-                    className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt px-3 py-2 text-xs font-semibold text-ink transition hover:border-accent hover:bg-accent hover:text-white"
-                  >
-                    <Trophy className="h-3.5 w-3.5" />
-                    {s.status === 'FINISHED' ? 'View Results' : 'Open Control'}
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => navigate(`/host/session/${s.id}`)}
+                      className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt px-3 py-2 text-xs font-semibold text-ink transition hover:border-accent hover:bg-accent hover:text-white"
+                    >
+                      <Trophy className="h-3.5 w-3.5" />
+                      {s.status === 'FINISHED' ? 'Podium' : 'Control'}
+                    </button>
+                    <button
+                      onClick={() => navigate(`/host/session/${s.id}/report`)}
+                      className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-success-border bg-success-bg px-3 py-2 text-xs font-bold text-success-ink transition hover:opacity-90"
+                    >
+                      Report &amp; CSV
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -404,13 +412,21 @@ export function HostDashboard() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => navigate(`/host/session/${s.id}`)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-accent hover:bg-accent hover:text-white"
-                        >
-                          <Trophy className="h-3.5 w-3.5" />
-                          {s.status === 'FINISHED' ? 'Results' : 'Control'}
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => navigate(`/host/session/${s.id}/report`)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-success-border bg-success-bg px-2.5 py-1.5 text-xs font-bold text-success-ink transition hover:opacity-90"
+                          >
+                            Report
+                          </button>
+                          <button
+                            onClick={() => navigate(`/host/session/${s.id}`)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-accent hover:bg-accent hover:text-white"
+                          >
+                            <Trophy className="h-3.5 w-3.5" />
+                            {s.status === 'FINISHED' ? 'Podium' : 'Control'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))

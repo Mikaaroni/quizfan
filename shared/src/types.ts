@@ -10,7 +10,9 @@ export type QuestionType =
 
 export type MediaType = 'NONE' | 'IMAGE' | 'VIDEO';
 
-export type GameMode = 'CLASSIC' | 'TEAM' | 'PRACTICE' | 'HOST_CONTROLLED';
+export type GameMode = 'CLASSIC' | 'SELF_PACED' | 'TEAM' | 'PRACTICE' | 'HOST_CONTROLLED';
+
+export type PowerUpKind = 'DOUBLE_POINTS' | 'FIFTY_FIFTY' | 'STREAK_SHIELD';
 
 export type SessionStatus = 'LOBBY' | 'ACTIVE' | 'PAUSED' | 'FINISHED' | 'CANCELLED';
 
@@ -85,6 +87,9 @@ export interface GameSettingsDTO {
   showNicknames: boolean;
   autoAdvance: boolean;
   allowAnswerReview: boolean;
+  powerUpsEnabled: boolean;
+  redemptionEnabled: boolean;
+  doubleFinaleEnabled: boolean;
   teamCount?: number;
 }
 
@@ -110,6 +115,16 @@ export interface ParticipantDTO {
   score: number;
   streak: number;
   rank: number;
+  prevRank: number;
+  rankDelta: number;
+  correctCount: number;
+  answeredCount: number;
+  accuracyPct: number;
+  currentQuestionIndex: number;
+  powerUps: PowerUpKind[];
+  activePowerUp: PowerUpKind | null;
+  redemptionUsed: boolean;
+  isFinished: boolean;
   hasAnsweredCurrent: boolean;
   lastAnswerCorrect: boolean | null;
   lastPointsAwarded: number;
@@ -125,6 +140,13 @@ export interface OptionDistributionDTO {
   isCorrect: boolean;
 }
 
+export interface FastestCorrectDTO {
+  participantId: string;
+  nickname: string;
+  avatar: string;
+  responseTimeMs: number;
+}
+
 export interface AnswerStatsDTO {
   questionId: string;
   totalParticipants: number;
@@ -132,6 +154,7 @@ export interface AnswerStatsDTO {
   unansweredCount: number;
   correctCount: number;
   incorrectCount: number;
+  fastestCorrect: FastestCorrectDTO | null;
   distribution: OptionDistributionDTO[];
   shortAnswers: Array<{
     participantId: string;
@@ -148,8 +171,13 @@ export interface LeaderboardEntryDTO {
   teamId: string | null;
   score: number;
   rank: number;
+  prevRank: number;
+  rankDelta: number;
   streak: number;
   delta: number;
+  accuracyPct: number;
+  correctCount: number;
+  answeredCount: number;
 }
 
 export interface TimerStateDTO {
@@ -160,6 +188,7 @@ export interface TimerStateDTO {
   remainingMs: number;
   endsAt: number | null;
   countdownEndsAt?: number | null;
+  phaseEndsAt?: number | null;
   serverNow: number;
 }
 
@@ -170,6 +199,27 @@ export interface LobbyPlayerDTO {
   teamId: string | null;
 }
 
+export interface RivalAheadDTO {
+  nickname: string;
+  pointsBehind: number;
+  rank: number;
+}
+
+export interface PlayerSelfResultDTO {
+  isCorrect: boolean;
+  pointsAwarded: number;
+  explanation: string | null;
+  correctOptionIds: string[];
+  acceptedAnswers: string[];
+  accuracyPct: number;
+  rankDelta: number;
+  rivalAhead: RivalAheadDTO | null;
+  shieldSavedStreak?: boolean;
+  powerUpEarned?: PowerUpKind | null;
+  wasDoubleFinale?: boolean;
+  wasDoubleBoost?: boolean;
+}
+
 export interface GameStateSyncPayload {
   sessionId: string;
   gamePin: string;
@@ -178,6 +228,8 @@ export interface GameStateSyncPayload {
   status: SessionStatus;
   isLobbyLocked: boolean;
   isReviewMode: boolean;
+  isSelfPaced: boolean;
+  isDoubleFinale: boolean;
   currentQuestionIndex: number;
   totalQuestions: number;
   settings: GameSettingsDTO;
@@ -190,15 +242,63 @@ export interface GameStateSyncPayload {
   participants?: ParticipantDTO[];
   self?: ParticipantDTO | null;
   selfAnswered?: boolean;
-  selfResult?: {
-    isCorrect: boolean;
-    pointsAwarded: number;
-    explanation: string | null;
-    correctOptionIds: string[];
-    acceptedAnswers: string[];
-  } | null;
+  selfResult?: PlayerSelfResultDTO | null;
+  eliminatedOptionIds?: string[];
+  canRedeem?: boolean;
+  isRedemptionActive?: boolean;
   answerStats?: AnswerStatsDTO | null;
   lobbyPlayers?: LobbyPlayerDTO[];
   leaderboard?: LeaderboardEntryDTO[];
   teamLeaderboard?: TeamDTO[];
+}
+
+export interface SessionReportQuestionDTO {
+  questionId: string;
+  orderIndex: number;
+  title: string;
+  type: QuestionType;
+  points: number;
+  totalAnswered: number;
+  correctCount: number;
+  incorrectCount: number;
+  accuracyPct: number;
+  avgResponseTimeMs: number;
+  distribution: OptionDistributionDTO[];
+}
+
+export interface SessionReportPlayerDTO {
+  participantId: string;
+  rank: number;
+  nickname: string;
+  avatar: string;
+  teamName: string | null;
+  score: number;
+  correctCount: number;
+  answeredCount: number;
+  accuracyPct: number;
+  streak: number;
+  avgResponseTimeMs: number;
+  answersByQuestionId: Record<string, { isCorrect: boolean; pointsAwarded: number; responseTimeMs: number }>;
+}
+
+export interface SessionReportDTO {
+  sessionId: string;
+  gamePin: string;
+  quizId: string;
+  quizTitle: string;
+  mode: GameMode;
+  status: SessionStatus;
+  startedAt: string | null;
+  endedAt: string | null;
+  summary: {
+    totalParticipants: number;
+    totalQuestions: number;
+    overallAccuracyPct: number;
+    avgResponseTimeMs: number;
+    completionRatePct: number;
+    hardestQuestion: { index: number; title: string; accuracyPct: number } | null;
+    easiestQuestion: { index: number; title: string; accuracyPct: number } | null;
+  };
+  questions: SessionReportQuestionDTO[];
+  players: SessionReportPlayerDTO[];
 }

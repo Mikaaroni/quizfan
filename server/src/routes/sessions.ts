@@ -6,6 +6,7 @@ import {
   DEFAULT_TEAMS,
   gameSettingsSchema,
   joinSessionSchema,
+  powerUpKindSchema,
   submitAnswerSchema,
 } from '@quiz-platform/shared';
 import { getSupabase } from '../lib/supabase.js';
@@ -16,12 +17,17 @@ import {
 } from '../middleware/auth.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import {
+  activatePlayerPowerUp,
+  advanceSelfPacedQuestion,
+  finishSelfPacedPlayer,
   getHostState,
   getPlayerState,
+  getSessionReport,
   joinPlayer,
   runHostAction,
   selectPlayerTeam,
   submitPlayerAnswer,
+  submitRedemptionAnswer,
   updatePlayerAvatar,
 } from '../game/SessionService.js';
 
@@ -191,6 +197,72 @@ sessionsRouter.post(
       textAnswer: parsed.data.textAnswer,
     });
     res.json(result);
+  })
+);
+
+// Participant activate earned Power-Up (DOUBLE_POINTS, FIFTY_FIFTY, STREAK_SHIELD)
+sessionsRouter.post(
+  '/player/powerup',
+  requireParticipant,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const parsed = powerUpKindSchema.safeParse(req.body?.kind);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid power-up kind' });
+      return;
+    }
+    const state = await activatePlayerPowerUp(
+      req.participant!.sessionId,
+      req.participant!.participantId,
+      parsed.data
+    );
+    res.json({ state });
+  })
+);
+
+// Participant advance to next question (SELF_PACED / PRACTICE modes)
+sessionsRouter.post(
+  '/player/next',
+  requireParticipant,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const state = await advanceSelfPacedQuestion(
+      req.participant!.sessionId,
+      req.participant!.participantId
+    );
+    res.json({ state });
+  })
+);
+
+// Participant submit Redemption Question retry (SELF_PACED mode)
+sessionsRouter.post(
+  '/player/redemption',
+  requireParticipant,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const parsed = submitAnswerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid redemption payload', details: parsed.error.flatten() });
+      return;
+    }
+    const result = await submitRedemptionAnswer({
+      sessionId: req.participant!.sessionId,
+      participantId: req.participant!.participantId,
+      questionId: parsed.data.questionId,
+      selectedOptionIds: parsed.data.selectedOptionIds,
+      textAnswer: parsed.data.textAnswer,
+    });
+    res.json(result);
+  })
+);
+
+// Participant finish Self-Paced session (skipping redemption if desired)
+sessionsRouter.post(
+  '/player/finish',
+  requireParticipant,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const state = await finishSelfPacedPlayer(
+      req.participant!.sessionId,
+      req.participant!.participantId
+    );
+    res.json({ state });
   })
 );
 
@@ -375,6 +447,19 @@ sessionsRouter.get(
       req.user!.role
     );
     res.json({ state });
+  })
+);
+
+// Full Post-Game Analytics Report (for Report Page & CSV Export)
+sessionsRouter.get(
+  '/:id/report',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const report = await getSessionReport(
+      String(req.params.id),
+      req.user!.userId,
+      req.user!.role
+    );
+    res.json({ report });
   })
 );
 

@@ -202,10 +202,12 @@ describe('Serverless Authoritative Game Engine (QUIZFAN)', () => {
     expect(p1Revealed.status).toBe(200);
     expect(p1Revealed.body.state.selfResult.isCorrect).toBe(true);
     expect(p1Revealed.body.state.selfResult.pointsAwarded).toBeGreaterThan(0);
-    // Room vote breakdown is revealed to players after each question
+    // Room vote breakdown + Fastest Finger Spotlight are revealed after each question
     expect(p1Revealed.body.state.answerStats).toBeTruthy();
     expect(p1Revealed.body.state.answerStats.answeredCount).toBe(2);
     expect(p1Revealed.body.state.answerStats.distribution).toHaveLength(2);
+    expect(p1Revealed.body.state.answerStats.fastestCorrect?.nickname).toBe('Alice');
+    expect(p1Revealed.body.state.selfResult.accuracyPct).toBe(100);
     // Live Top 10 ranking is immediately visible after Question 1 reveal
     expect(Array.isArray(p1Revealed.body.state.leaderboard)).toBe(true);
     expect(p1Revealed.body.state.leaderboard).toHaveLength(2);
@@ -228,6 +230,16 @@ describe('Serverless Authoritative Game Engine (QUIZFAN)', () => {
     expect(endRes.status).toBe(200);
     expect(endRes.body.state.phase).toBe('FINISHED');
 
+    // Verify full Post-Game Analytics Report endpoint
+    const reportRes = await request(app)
+      .get(`/api/sessions/${sessionId}/report`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(reportRes.status).toBe(200);
+    expect(reportRes.body.report.summary.totalParticipants).toBe(2);
+    expect(reportRes.body.report.summary.overallAccuracyPct).toBe(50);
+    expect(reportRes.body.report.players).toHaveLength(2);
+    expect(reportRes.body.report.questions).toHaveLength(2);
+
     const { data: sessionRow } = await getSupabase()
       .from('game_sessions')
       .select('history')
@@ -238,4 +250,107 @@ describe('Serverless Authoritative Game Engine (QUIZFAN)', () => {
     expect(sessionRow?.history.totalParticipants).toBe(2);
     expect(sessionRow?.history.averageAccuracy).toBe(50);
   }, 20000);
+
+  it('supports Wayground-style SELF_PACED mode, Power-Up earning on 2-streak, 2X Finale, and Redemption retry', async () => {
+    const spSessRes = await request(app)
+      .post('/api/sessions')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        quizId,
+        settings: {
+          mode: 'SELF_PACED',
+          powerUpsEnabled: true,
+          redemptionEnabled: true,
+          doubleFinaleEnabled: true,
+        },
+      });
+    expect(spSessRes.status).toBe(201);
+    const spId = spSessRes.body.session.id as string;
+    const spPin = spSessRes.body.session.gamePin as string;
+
+    // Two players join self-paced race
+    const r1 = await request(app)
+      .post('/api/sessions/join')
+      .send({ gamePin: spPin, nickname: 'Ace', avatar: 'crown' });
+    expect(r1.status).toBe(201);
+    const aceToken = r1.body.participantToken as string;
+
+    const r2 = await request(app)
+      .post('/api/sessions/join')
+      .send({ gamePin: spPin, nickname: 'Rex', avatar: 'flame' });
+    expect(r2.status).toBe(201);
+    const rexToken = r2.body.participantToken as string;
+
+    // Host starts Self-Paced race -> immediately QUESTION_ACTIVE without blocking countdown
+    const startRes = await request(app)
+      .post(`/api/sessions/${spId}/host/start_game`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(startRes.status).toBe(200);
+    expect(startRes.body.state.phase).toBe('QUESTION_ACTIVE');
+    expect(startRes.body.state.isSelfPaced).toBe(true);
+
+    // Ace answers Q1 correctly and immediately gets feedback
+    const aceQ1State = await request(app)
+      .get('/api/sessions/player/state')
+      .set('X-Participant-Token', aceToken);
+    const q1 = aceQ1State.body.state.playerQuestion;
+    const q1Right = q1.options.find((o: { text: string }) => o.text === '4');
+    const q1Wrong = q1.options.find((o: { text: string }) => o.text === '3');
+
+    const aceAns1 = await request(app)
+      .post('/api/sessions/player/answer')
+      .set('X-Participant-Token', aceToken)
+      .send({ questionId: q1.id, selectedOptionIds: [q1Right.id] });
+    expect(aceAns1.status).toBe(200);
+    expect(aceAns1.body.state.selfResult.isCorrect).toBe(true);
+
+    // Ace advances to Q2 (2X Finale!) independently while Rex is still on Q1
+    const aceNext = await request(app)
+      .post('/api/sessions/player/next')
+      .set('X-Participant-Token', aceToken);
+    expect(aceNext.status).toBe(200);
+    expect(aceNext.body.state.currentQuestionIndex).toBe(1);
+    expect(aceNext.body.state.isDoubleFinale).toBe(true);
+
+    const q2 = aceNext.body.state.playerQuestion;
+    const q2Right = q2.options.find((o: { text: string }) => o.text === 'True');
+
+    // Ace answers Q2 right -> earns 2X Finale points + unlocks a Power-Up on 2-streak!
+    const aceAns2 = await request(app)
+      .post('/api/sessions/player/answer')
+      .set('X-Participant-Token', aceToken)
+      .send({ questionId: q2.id, selectedOptionIds: [q2Right.id] });
+    expect(aceAns2.status).toBe(200);
+    expect(aceAns2.body.state.selfResult.wasDoubleFinale).toBe(true);
+    expect(aceAns2.body.state.selfResult.pointsAwarded).toBeGreaterThanOrEqual(2000);
+    expect(aceAns2.body.state.selfResult.powerUpEarned).toBeTruthy();
+
+    // Rex misses Q1, gets Q2 right, then gets offered Redemption Question for Q1!
+    await request(app)
+      .post('/api/sessions/player/answer')
+      .set('X-Participant-Token', rexToken)
+      .send({ questionId: q1.id, selectedOptionIds: [q1Wrong.id] });
+    await request(app).post('/api/sessions/player/next').set('X-Participant-Token', rexToken);
+    await request(app)
+      .post('/api/sessions/player/answer')
+      .set('X-Participant-Token', rexToken)
+      .send({ questionId: q2.id, selectedOptionIds: [q2Right.id] });
+    const rexToRedeem = await request(app)
+      .post('/api/sessions/player/next')
+      .set('X-Participant-Token', rexToken);
+    expect(rexToRedeem.status).toBe(200);
+    expect(rexToRedeem.body.state.isRedemptionActive).toBe(true);
+    expect(rexToRedeem.body.state.playerQuestion.id).toBe(q1.id);
+
+    // Rex nails the Redemption Shot -> 50% points + finishes cleanly!
+    const redeemRes = await request(app)
+      .post('/api/sessions/player/redemption')
+      .set('X-Participant-Token', rexToken)
+      .send({ questionId: q1.id, selectedOptionIds: [q1Right.id] });
+    expect(redeemRes.status).toBe(200);
+    expect(redeemRes.body.isCorrect).toBe(true);
+    expect(redeemRes.body.pointsAwarded).toBe(500);
+    expect(redeemRes.body.state.self.isFinished).toBe(true);
+    expect(redeemRes.body.state.self.accuracyPct).toBe(100);
+  }, 25000);
 });

@@ -15,8 +15,10 @@ import {
   Crown,
   Eye,
   EyeOff,
+  FileBarChart2,
   Flag,
   Flame,
+  Keyboard,
   Loader2,
   Lock,
   Maximize2,
@@ -623,7 +625,7 @@ export function HostControlDashboard() {
     return () => window.clearInterval(timerId);
   }, [state?.phase, state?.participants, autoBattle, launchRandomArenaSkirmish]);
 
-  // Auto-reconcile COUNTDOWN -> QUESTION_ACTIVE and QUESTION_ACTIVE -> QUESTION_ENDED
+  // Auto-reconcile COUNTDOWN -> QUESTION_ACTIVE, QUESTION_ACTIVE -> ENDED, and Full Autoplay phaseEndsAt
   useEffect(() => {
     if (reconcileTimerRef.current) {
       window.clearTimeout(reconcileTimerRef.current);
@@ -637,12 +639,19 @@ export function HostControlDashboard() {
       reconcileTimerRef.current = window.setTimeout(fetchHostState, delay);
     } else if (
       state.phase === 'QUESTION_ACTIVE' &&
+      !state.isSelfPaced &&
       state.timer.enabled &&
       state.timer.isRunning &&
       !state.timer.isPaused &&
       state.timer.endsAt
     ) {
       const delay = Math.max(50, state.timer.endsAt - (Date.now() + offset) + 120);
+      reconcileTimerRef.current = window.setTimeout(fetchHostState, delay);
+    } else if (
+      (state.phase === 'ANSWER_REVEALED' || state.phase === 'LEADERBOARD') &&
+      state.timer.phaseEndsAt
+    ) {
+      const delay = Math.max(80, state.timer.phaseEndsAt - (Date.now() + offset) + 120);
       reconcileTimerRef.current = window.setTimeout(fetchHostState, delay);
     }
 
@@ -654,14 +663,60 @@ export function HostControlDashboard() {
     };
   }, [
     state?.phase,
+    state?.isSelfPaced,
     state?.timer.countdownEndsAt,
     state?.timer.endsAt,
+    state?.timer.phaseEndsAt,
     state?.timer.isRunning,
     state?.timer.isPaused,
     state?.timer.enabled,
     state?.timer.serverNow,
     fetchHostState,
   ]);
+
+  // Host Keyboard Shortcuts (Space = Pause/Resume, Enter = Primary Advance, F = Cinema Stage, 1/2/3 = SFX)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!state || busyAction !== null) return;
+
+      if (e.code === 'Space' && !state.isSelfPaced) {
+        if (state.phase === 'QUESTION_ACTIVE') {
+          e.preventDefault();
+          void sendHostAction('pause_game');
+        } else if (state.phase === 'PAUSED') {
+          e.preventDefault();
+          void sendHostAction('resume_game');
+        }
+      } else if (e.key === 'Enter') {
+        if (state.phase === 'LOBBY') {
+          e.preventDefault();
+          void sendHostAction('start_game');
+        } else if (!state.isSelfPaced && (state.phase === 'QUESTION_ACTIVE' || state.phase === 'QUESTION_ENDED')) {
+          e.preventDefault();
+          void sendHostAction('reveal_answer');
+        } else if (state.phase === 'ANSWER_REVEALED' || state.phase === 'LEADERBOARD') {
+          e.preventDefault();
+          void sendHostAction('next_question');
+        }
+      } else if (e.key === 'f' || e.key === 'F') {
+        if (state.phase !== 'LOBBY') {
+          e.preventDefault();
+          setProjectorMode((v) => !v);
+        }
+      } else if (e.key === '1') {
+        triggerSoundboard('drumroll');
+      } else if (e.key === '2') {
+        triggerSoundboard('horn');
+      } else if (e.key === '3') {
+        triggerSoundboard('cheer');
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [state, busyAction, sendHostAction]);
 
   useEffect(() => {
     if (!state) return;
@@ -1553,7 +1608,30 @@ export function HostControlDashboard() {
 
               {/* Contextual 1-Click Primary Flow Buttons */}
               <div className="flex flex-wrap items-center gap-2">
-                {state.phase === 'QUESTION_ACTIVE' && (
+                {state.timer.phaseEndsAt &&
+                  (state.phase === 'ANSWER_REVEALED' || state.phase === 'LEADERBOARD') && (
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-accent-border bg-accent-soft px-3 py-1.5 text-xs font-extrabold text-accent-ink">
+                      <span className="h-2 w-2 animate-ping rounded-full bg-accent" />
+                      Autoplay Active
+                    </span>
+                  )}
+
+                {state.isSelfPaced && state.phase === 'QUESTION_ACTIVE' && (
+                  <button
+                    disabled={busyAction !== null}
+                    onClick={() => {
+                      if (window.confirm('End this Self-Paced race and publish final podium?')) {
+                        void sendHostAction('end_game');
+                      }
+                    }}
+                    className="btn-arcade inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-4 py-2 text-xs font-extrabold text-white hover:bg-accent-hover disabled:opacity-60"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    End Race &amp; Show Podium
+                  </button>
+                )}
+
+                {!state.isSelfPaced && state.phase === 'QUESTION_ACTIVE' && (
                   <>
                     <button
                       disabled={busyAction !== null}
@@ -1677,19 +1755,162 @@ export function HostControlDashboard() {
                 )}
 
                 {state.phase === 'FINISHED' && (
-                  <button
-                    onClick={() => navigate('/host')}
-                    className="btn-arcade inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-5 py-2 text-sm font-extrabold text-white hover:bg-accent-hover"
-                  >
-                    Back to Host Studio
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
+                  <>
+                    <button
+                      onClick={() => navigate(`/host/session/${state.sessionId}/report`)}
+                      className="btn-arcade inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-success-solid px-4 py-2 text-sm font-extrabold text-white hover:bg-success-solid-hover"
+                    >
+                      <FileBarChart2 className="h-4 w-4" />
+                      Full Report &amp; CSV
+                    </button>
+                    <button
+                      onClick={() => navigate('/host')}
+                      className="btn-arcade inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-black/15 bg-accent px-5 py-2 text-sm font-extrabold text-white hover:bg-accent-hover"
+                    >
+                      Back to Host Studio
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </>
                 )}
               </div>
             </div>
 
-            {/* COUNTDOWN STAGE */}
-            {state.phase === 'COUNTDOWN' ? (
+            {/* SELF-PACED LIVE CLASS PROGRESS MATRIX (Wayground-style Dashboard!) */}
+            {state.isSelfPaced && state.phase === 'QUESTION_ACTIVE' ? (
+              <div className="card-pop theme-transition rounded-3xl border-2 border-line bg-surface p-5 sm:p-7">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+                  <div>
+                    <span className="font-mono-pin inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-0.5 text-[11px] font-black tracking-wider text-white uppercase">
+                      <Radio className="h-3 w-3 animate-pulse" />
+                      {state.settings.mode === 'PRACTICE'
+                        ? 'Self-Paced Practice Live'
+                        : 'Self-Paced Race Live'}
+                    </span>
+                    <h2 className="font-display mt-2 text-2xl font-black text-ink sm:text-3xl">
+                      Live Challenger Progress
+                    </h2>
+                    <p className="text-xs font-semibold text-ink-muted">
+                      Players answer all {state.totalQuestions} questions at their own speed
+                      {state.settings.powerUpsEnabled ? ' with Power-Ups' : ''}
+                      {state.settings.redemptionEnabled ? ' & Redemption' : ''}.
+                    </p>
+                  </div>
+
+                  {/* Class Accuracy + Finishers Summary */}
+                  {(() => {
+                    const totalAns = activePlayers.reduce((s, p) => s + p.answeredCount, 0);
+                    const totalCorr = activePlayers.reduce((s, p) => s + p.correctCount, 0);
+                    const classAcc = totalAns > 0 ? Math.round((totalCorr / totalAns) * 100) : 0;
+                    const finishedCount = activePlayers.filter((p) => p.isFinished).length;
+                    return (
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-2xl border-2 border-success-border bg-success-bg px-4 py-2.5 text-center">
+                          <div className="font-mono-pin text-2xl font-black text-success-ink">
+                            {classAcc}%
+                          </div>
+                          <div className="text-[10px] font-extrabold text-success-ink uppercase">
+                            Class Accuracy
+                          </div>
+                        </div>
+                        <div className="rounded-2xl border-2 border-line bg-surface-alt px-4 py-2.5 text-center">
+                          <div className="font-mono-pin text-2xl font-black text-ink">
+                            {finishedCount}/{activePlayers.length}
+                          </div>
+                          <div className="text-[10px] font-extrabold text-ink-muted uppercase">
+                            Finished
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {activePlayers.length === 0 ? (
+                  <p className="py-12 text-center text-sm font-semibold text-ink-muted">
+                    Waiting for players to join and begin answering...
+                  </p>
+                ) : (
+                  <div className="mt-5 space-y-3">
+                    {activePlayers.map((p) => {
+                      const pct =
+                        state.totalQuestions > 0
+                          ? Math.min(
+                              100,
+                              Math.round((p.answeredCount / state.totalQuestions) * 100)
+                            )
+                          : 0;
+                      const onFire = p.streak >= 3;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setSelectedParticipantId(p.id)}
+                          className="flex w-full flex-col gap-2 rounded-2xl border-2 border-line bg-surface-alt p-3.5 text-left transition hover:border-accent-border sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="font-mono-pin w-7 shrink-0 text-sm font-black text-ink-muted">
+                              #{p.rank || '-'}
+                            </span>
+                            <div className="relative">
+                              <PlayerAvatar
+                                avatarId={p.avatar}
+                                size="sm"
+                                className={onFire ? 'ring-2 ring-orange-500' : ''}
+                              />
+                              {onFire && (
+                                <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-white">
+                                  <Flame className="h-2.5 w-2.5 fill-current" />
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate text-sm font-extrabold text-ink">
+                                  {p.nickname}
+                                </span>
+                                {p.isFinished ? (
+                                  <span className="rounded-full bg-success-bg px-2 py-0.5 text-[10px] font-black text-success-ink uppercase">
+                                    Finished
+                                  </span>
+                                ) : (
+                                  <span className="font-mono-pin rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-extrabold text-accent-ink">
+                                    Q{Math.min(p.currentQuestionIndex + 1, state.totalQuestions)}/
+                                    {state.totalQuestions}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1.5 flex items-center gap-2">
+                                <div className="h-2 w-36 overflow-hidden rounded-full bg-surface sm:w-48">
+                                  <div
+                                    className="h-full rounded-full bg-accent transition-all duration-300"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span className="font-mono-pin text-[11px] font-bold text-ink-muted">
+                                  {p.accuracyPct}% acc
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+                            {p.streak >= 2 && (
+                              <span className="inline-flex items-center gap-0.5 rounded-lg bg-orange-500/15 px-2 py-1 text-xs font-extrabold text-orange-600 dark:text-orange-400">
+                                <Flame className="h-3.5 w-3.5" />
+                                {p.streak}
+                              </span>
+                            )}
+                            <span className="font-mono-pin text-base font-black text-success-ink">
+                              <CountUp to={p.score} suffix=" pts" />
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : state.phase === 'COUNTDOWN' ? (
               <motion.div
                 initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -1750,7 +1971,11 @@ export function HostControlDashboard() {
 
                 {state.leaderboard && state.leaderboard.length > 0 && (
                   <div className="mt-5 border-b border-line pb-5">
-                    <ArcadePodium entries={state.leaderboard} />
+                    <ArcadePodium
+                      entries={state.leaderboard}
+                      ceremony={state.phase === 'FINISHED'}
+                      sfxEnabled={state.settings.sfxEnabled}
+                    />
                   </div>
                 )}
 
@@ -1793,6 +2018,15 @@ export function HostControlDashboard() {
                           className={`h-full transition-all duration-100 ${timerBarColor}`}
                           style={{ width: `${progress * 100}%` }}
                         />
+                      </div>
+                    )}
+
+                    {/* 2X FINALE BANNER on the Final Question! */}
+                    {state.isDoubleFinale && (
+                      <div className="flex items-center justify-center gap-2 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 px-4 py-2 text-center text-xs font-black tracking-widest text-white uppercase shadow-inner sm:text-sm">
+                        <Zap className="h-4 w-4 fill-current" />
+                        2X Finale Round — Double Points Up For Grabs!
+                        <Zap className="h-4 w-4 fill-current" />
                       </div>
                     )}
 
@@ -2039,6 +2273,33 @@ export function HostControlDashboard() {
                   {/* DRAMATIC VERTICAL ARCADE ANSWER PILLARS (shown ONLY after question ends / reveals!) */}
                   {stats && (isRevealed || state.phase === 'QUESTION_ENDED') && (
                     <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-5 sm:p-6">
+                      {/* FASTEST FINGER SPOTLIGHT on Reveal! */}
+                      {isRevealed && stats.fastestCorrect && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.94, y: 8 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-400/60 bg-amber-400/15 px-4 py-3"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow">
+                              <Zap className="h-4 w-4 fill-current" />
+                            </div>
+                            <PlayerAvatar avatarId={stats.fastestCorrect.avatar} size="sm" />
+                            <div>
+                              <div className="text-[10px] font-black tracking-wider text-amber-700 uppercase dark:text-amber-300">
+                                Fastest Buzzer Spotlight
+                              </div>
+                              <div className="text-sm font-black text-ink">
+                                {stats.fastestCorrect.nickname}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-mono-pin rounded-xl bg-surface px-3 py-1 text-sm font-black text-amber-600 shadow-xs dark:text-amber-300">
+                            {(stats.fastestCorrect.responseTimeMs / 1000).toFixed(2)}s
+                          </span>
+                        </motion.div>
+                      )}
+
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-ink uppercase">
                           <BarChart3 className="h-4 w-4 text-accent-ink" />
@@ -2412,7 +2673,21 @@ export function HostControlDashboard() {
                           <span className="font-mono-pin w-6 shrink-0 text-xs font-black text-ink-muted">
                             #{p.rank || '-'}
                           </span>
-                          <PlayerAvatar avatarId={p.avatar} size="sm" />
+                          <div className="relative shrink-0">
+                            <PlayerAvatar
+                              avatarId={p.avatar}
+                              size="sm"
+                              className={p.streak >= 3 ? 'ring-2 ring-orange-500' : ''}
+                            />
+                            {p.streak >= 3 && (
+                              <span
+                                className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-white shadow"
+                                title={`${p.streak} streak!`}
+                              >
+                                <Flame className="h-2.5 w-2.5 fill-current" />
+                              </span>
+                            )}
+                          </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="truncate text-sm font-extrabold text-ink">
@@ -2430,11 +2705,16 @@ export function HostControlDashboard() {
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] font-semibold">
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold">
                               {p.hasAnsweredCurrent ? (
                                 <span className="text-success-ink">Locked in</span>
                               ) : (
                                 <span className="text-ink-muted">Thinking...</span>
+                              )}
+                              {p.answeredCount > 0 && (
+                                <span className="font-mono-pin text-ink-subtle">
+                                  • {p.accuracyPct}%
+                                </span>
                               )}
                             </div>
                           </div>
@@ -2450,6 +2730,15 @@ export function HostControlDashboard() {
                     );
                   })
                 )}
+              </div>
+
+              {/* Subtle Host Keyboard Shortcuts Legend */}
+              <div className="mt-3 hidden items-center justify-between border-t border-line pt-3 text-[10px] font-semibold text-ink-subtle lg:flex">
+                <span className="inline-flex items-center gap-1">
+                  <Keyboard className="h-3 w-3" />
+                  Shortcuts
+                </span>
+                <span className="font-mono-pin">Space • Enter • F • 1-3 SFX</span>
               </div>
             </div>
           </aside>
