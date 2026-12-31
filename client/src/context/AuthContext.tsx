@@ -7,13 +7,25 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: UserRole;
+  createdAt?: string;
+  lastLoginAt?: string | null;
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  displayName: string;
+  inviteCode?: string;
+  website?: string;
 }
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
-  register: (email: string, password: string, displayName: string) => Promise<AuthUser>;
+  register: (payload: RegisterPayload) => Promise<AuthUser>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  logoutAllDevices: () => Promise<void>;
   logout: () => void;
 }
 
@@ -48,14 +60,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   };
 
-  const register = async (email: string, password: string, displayName: string) => {
+  const register = async (payload: RegisterPayload) => {
     const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, displayName }),
+      body: JSON.stringify(payload),
     });
     setAuthToken(res.token);
     setUser(res.user);
     return res.user;
+  };
+
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const res = await apiFetch<{ ok: boolean; token: string }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    setAuthToken(res.token);
+  };
+
+  const logoutAllDevices = async () => {
+    await apiFetch('/api/auth/logout-all', { method: 'POST' });
+    setAuthToken(null);
+    setUser(null);
   };
 
   const logout = () => {
@@ -64,7 +90,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, register, changePassword, logoutAllDevices, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -15,7 +15,7 @@ function getJwtSecret(): string {
     );
   }
 
-  return secret || 'dev-only-quizfun-secret-change-in-production';
+  return secret || 'dev-only-quizfan-secret-change-in-production';
 }
 
 export interface AuthTokenPayload {
@@ -23,6 +23,7 @@ export interface AuthTokenPayload {
   email: string;
   role: UserRole;
   displayName: string;
+  tokenVersion: number;
 }
 
 export interface ParticipantTokenPayload {

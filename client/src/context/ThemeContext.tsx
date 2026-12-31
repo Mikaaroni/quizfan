@@ -3,7 +3,8 @@ import { createContext, useContext, useEffect, useState } from 'react';
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
-const STORAGE_KEY = 'quizfun_theme';
+const STORAGE_KEY = 'quizfan_theme';
+const LEGACY_STORAGE_KEY = 'quizfun_theme';
 
 interface ThemeContextValue {
   theme: ThemePreference;
@@ -15,7 +16,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function getStoredTheme(): ThemePreference {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (stored === 'light' || stored === 'dark' || stored === 'system') {
       return stored;
     }
@@ -67,6 +68,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setThemeState(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {
       // Ignore storage access errors
     }

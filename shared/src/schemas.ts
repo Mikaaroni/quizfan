@@ -3,18 +3,112 @@ import { z } from 'zod';
 const normalizedEmail = z
   .string()
   .trim()
-  .email()
+  .email('Enter a valid email address')
+  .max(254)
   .transform((v) => v.toLowerCase());
 
-export const registerSchema = z.object({
-  email: normalizedEmail,
-  password: z.string().min(6).max(100),
-  displayName: z.string().trim().min(2).max(50),
-});
+const COMMON_WEAK_PASSWORDS = new Set([
+  'password',
+  'password123',
+  'password123!',
+  '1234567890',
+  'qwerty1234',
+  'qwerty123!',
+  'admin12345',
+  'admin1234!',
+  'welcome123!',
+  'letmein123!',
+  'quizfan123!',
+]);
+
+export interface PasswordCheckResult {
+  score: 0 | 1 | 2 | 3 | 4;
+  minLength: boolean;
+  hasUpper: boolean;
+  hasLower: boolean;
+  hasNumber: boolean;
+  hasSymbol: boolean;
+  notCommon: boolean;
+  notContainsEmail: boolean;
+  isValid: boolean;
+}
+
+export function evaluatePasswordStrength(password: string, email = ''): PasswordCheckResult {
+  const minLength = password.length >= 10 && password.length <= 128;
+  const hasUpper = /[A-Z]/.test(password);
+  const hasLower = /[a-z]/.test(password);
+  const hasNumber = /\d/.test(password);
+  const hasSymbol = /[^A-Za-z0-9]/.test(password);
+  const lower = password.toLowerCase();
+  const notCommon = !COMMON_WEAK_PASSWORDS.has(lower);
+  const localPart = email.trim().toLowerCase().split('@')[0] || '';
+  const notContainsEmail = localPart.length < 3 || !lower.includes(localPart);
+
+  const checksPassed = [minLength, hasUpper, hasLower, hasNumber, hasSymbol].filter(Boolean).length;
+  let score: 0 | 1 | 2 | 3 | 4 = 0;
+  if (password.length === 0) score = 0;
+  else if (checksPassed <= 2 || !notCommon) score = 1;
+  else if (checksPassed === 3) score = 2;
+  else if (checksPassed === 4) score = 3;
+  else score = 4;
+
+  const isValid =
+    minLength && hasUpper && hasLower && hasNumber && hasSymbol && notCommon && notContainsEmail;
+
+  return {
+    score,
+    minLength,
+    hasUpper,
+    hasLower,
+    hasNumber,
+    hasSymbol,
+    notCommon,
+    notContainsEmail,
+    isValid,
+  };
+}
+
+export const strongPasswordSchema = z
+  .string()
+  .min(10, 'Password must be at least 10 characters')
+  .max(128, 'Password must be at most 128 characters')
+  .refine((val) => /[A-Z]/.test(val), 'Include at least one uppercase letter')
+  .refine((val) => /[a-z]/.test(val), 'Include at least one lowercase letter')
+  .refine((val) => /\d/.test(val), 'Include at least one number')
+  .refine((val) => /[^A-Za-z0-9]/.test(val), 'Include at least one special symbol')
+  .refine((val) => !COMMON_WEAK_PASSWORDS.has(val.toLowerCase()), 'Choose a less common password');
+
+export const registerSchema = z
+  .object({
+    email: normalizedEmail,
+    password: strongPasswordSchema,
+    displayName: z
+      .string()
+      .trim()
+      .min(2, 'Display name must be at least 2 characters')
+      .max(50, 'Display name must be at most 50 characters'),
+    inviteCode: z.string().trim().max(100).optional(),
+    website: z.string().max(200).optional(), // Bot honeypot
+  })
+  .superRefine((data, ctx) => {
+    const localPart = data.email.split('@')[0] || '';
+    if (localPart.length >= 3 && data.password.toLowerCase().includes(localPart)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Password cannot contain your email username',
+        path: ['password'],
+      });
+    }
+  });
 
 export const loginSchema = z.object({
   email: normalizedEmail,
-  password: z.string().min(1),
+  password: z.string().min(1, 'Password is required').max(128),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required').max(128),
+  newPassword: strongPasswordSchema,
 });
 
 export const questionTypeSchema = z.enum([
@@ -118,7 +212,7 @@ export const createSessionSchema = z.object({
 export const joinSessionSchema = z.object({
   gamePin: z.string().trim().min(4).max(10),
   nickname: z.string().trim().min(1).max(30),
-  avatar: z.string().min(1).max(10),
+  avatar: z.string().trim().min(1).max(32),
   teamId: z.string().optional(),
 });
 

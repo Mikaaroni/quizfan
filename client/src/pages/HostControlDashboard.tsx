@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  OPTION_LABELS,
   REALTIME_CHANNEL_PREFIX,
   REALTIME_EVENT_NAME,
   type GameStateSyncPayload,
@@ -40,6 +41,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { soundEngine } from '../lib/sound';
 import { useSyncedTimer } from '../hooks/useSyncedTimer';
 import { ThemeSelector } from '../components/ThemeSelector';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 
 export function HostControlDashboard() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -150,7 +152,6 @@ export function HostControlDashboard() {
         }
       });
 
-    // Lightweight safety net sync every 10s
     const fallbackPoll = window.setInterval(fetchHostState, 10000);
 
     return () => {
@@ -218,11 +219,11 @@ export function HostControlDashboard() {
 
   if (error) {
     return (
-      <div className="theme-transition flex min-h-screen flex-col items-center justify-center bg-page p-6 text-ink">
-        <p className="text-danger-ink">{error}</p>
+      <div className="theme-transition flex min-h-dvh flex-col items-center justify-center bg-page p-6 text-ink">
+        <p className="text-sm font-semibold text-danger-ink">{error}</p>
         <button
           onClick={() => navigate('/host')}
-          className="mt-4 rounded-xl bg-accent px-5 py-2.5 text-sm font-bold text-white"
+          className="mt-4 rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-white"
         >
           Back to Host Studio
         </button>
@@ -232,8 +233,8 @@ export function HostControlDashboard() {
 
   if (!state) {
     return (
-      <div className="theme-transition flex min-h-screen items-center justify-center bg-page text-ink-muted">
-        Connecting to Host Command Center...
+      <div className="theme-transition flex min-h-dvh items-center justify-center bg-page text-sm text-ink-muted">
+        Connecting to QUIZFAN Control Room...
       </div>
     );
   }
@@ -246,15 +247,18 @@ export function HostControlDashboard() {
   const stats = state.answerStats;
   const q = state.hostQuestion;
 
+  const timerBarColor =
+    seconds <= 3 ? 'bg-danger-solid' : seconds <= 5 ? 'bg-warning-solid' : 'bg-accent';
+
   return (
     <div className="theme-transition pb-safe min-h-dvh bg-page text-ink">
-      {/* Top Command Bar */}
-      <header className="theme-transition pt-safe sticky top-0 z-30 border-b border-line bg-header px-3 py-2.5 backdrop-blur sm:px-4 sm:py-3">
+      {/* Top Broadcast Command Bar */}
+      <header className="theme-transition pt-safe sticky top-0 z-30 border-b border-line bg-header px-3 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2.5 sm:gap-4">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               onClick={() => navigate('/host')}
-              className="min-h-[38px] shrink-0 rounded-xl border border-line-strong bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted hover:text-ink"
+              className="min-h-[38px] shrink-0 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted hover:text-ink"
             >
               Exit
             </button>
@@ -263,10 +267,10 @@ export function HostControlDashboard() {
                 <h1 className="truncate text-sm font-extrabold text-ink sm:text-base">
                   {state.quizTitle}
                 </h1>
-                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-ink sm:px-2.5 sm:text-[11px]">
+                <span className="rounded-md bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-ink uppercase sm:text-[11px]">
                   {state.phase.replace('_', ' ')}
                 </span>
-                <span className="hidden rounded-full border border-line bg-surface-alt px-2.5 py-0.5 text-[11px] font-semibold text-ink-muted sm:inline-block">
+                <span className="hidden rounded-md border border-line bg-surface-alt px-2 py-0.5 text-[11px] font-semibold text-ink-muted sm:inline-block">
                   {state.settings.mode}
                 </span>
               </div>
@@ -274,33 +278,31 @@ export function HostControlDashboard() {
           </div>
 
           {/* Game PIN & Copy Link */}
-          <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-accent-border bg-accent-soft px-3 py-1.5 sm:w-auto sm:justify-start sm:gap-3 sm:px-4">
+          <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-accent-border bg-accent-soft px-3 py-1.5 sm:w-auto sm:justify-start sm:gap-3 sm:px-4">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold text-accent-ink uppercase sm:text-xs">
-                PIN
-              </span>
+              <span className="text-[11px] font-bold text-accent-ink uppercase">PIN</span>
               <span className="font-mono-pin text-lg font-extrabold tracking-widest text-ink sm:text-2xl">
                 {state.gamePin}
               </span>
             </div>
             <button
               onClick={copyJoinLink}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-white hover:bg-accent-hover"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-bold text-white hover:bg-accent-hover"
             >
               {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedLink ? 'Copied!' : 'Copy Link'}
+              {copiedLink ? 'Copied' : 'Copy Link'}
             </button>
           </div>
 
           {/* Global Controls */}
           <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
             <ThemeSelector variant="compact" />
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 onClick={() =>
                   sendHostAction('update_audio', { musicEnabled: !state.settings.musicEnabled })
                 }
-                className={`rounded-xl border p-2.5 text-xs font-bold transition ${
+                className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
                   state.settings.musicEnabled
                     ? 'border-accent-border bg-accent-soft text-accent-ink'
                     : 'border-line bg-surface text-ink-subtle'
@@ -314,7 +316,7 @@ export function HostControlDashboard() {
                 onClick={() =>
                   sendHostAction('update_audio', { sfxEnabled: !state.settings.sfxEnabled })
                 }
-                className={`rounded-xl border p-2.5 text-xs font-bold transition ${
+                className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
                   state.settings.sfxEnabled
                     ? 'border-accent-border bg-accent-soft text-accent-ink'
                     : 'border-line bg-surface text-ink-subtle'
@@ -332,7 +334,7 @@ export function HostControlDashboard() {
                 onClick={() =>
                   sendHostAction('toggle_lobby_lock', { locked: !state.isLobbyLocked })
                 }
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition ${
                   state.isLobbyLocked
                     ? 'border-warning-border bg-warning-bg text-warning-ink'
                     : 'border-line-strong bg-surface text-ink-muted hover:text-ink'
@@ -344,16 +346,16 @@ export function HostControlDashboard() {
                   <Unlock className="h-3.5 w-3.5" />
                 )}
                 <span className="hidden sm:inline">
-                  {state.isLobbyLocked ? 'Lobby Locked' : 'Lock Lobby'}
+                  {state.isLobbyLocked ? 'Locked' : 'Lock Lobby'}
                 </span>
               </button>
               <button
                 onClick={() => {
-                  if (window.confirm('End this game session and show final standings?')) {
+                  if (window.confirm('End this session and publish final standings?')) {
                     sendHostAction('end_game');
                   }
                 }}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-danger-solid px-3.5 py-2 text-xs font-bold text-white hover:bg-danger-solid-hover"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-danger-solid px-3 text-xs font-bold text-white hover:bg-danger-solid-hover"
               >
                 <Flag className="h-3.5 w-3.5" />
                 End
@@ -362,7 +364,7 @@ export function HostControlDashboard() {
           </div>
         </div>
 
-        {/* Mobile / Tablet Tab Switcher */}
+        {/* Mobile & Portrait Tablet Tab Switcher (< lg) */}
         <div className="mt-2.5 grid grid-cols-3 gap-1.5 lg:hidden">
           {[
             { id: 'stage', label: 'Live Stage' },
@@ -379,9 +381,9 @@ export function HostControlDashboard() {
               key={t.id}
               type="button"
               onClick={() => setMobileTab(t.id as typeof mobileTab)}
-              className={`min-h-[40px] rounded-xl px-2 py-2 text-xs font-bold transition ${
+              className={`min-h-[40px] rounded-lg px-2 py-2 text-xs font-bold transition ${
                 mobileTab === t.id
-                  ? 'bg-accent text-white shadow-sm'
+                  ? 'bg-accent text-white'
                   : 'border border-line bg-surface text-ink-muted'
               }`}
             >
@@ -394,63 +396,62 @@ export function HostControlDashboard() {
       {!isConnected && (
         <div className="flex items-center justify-center gap-2 border-b border-warning-border bg-warning-bg px-4 py-2 text-xs font-bold text-warning-ink">
           <WifiOff className="h-3.5 w-3.5" />
-          Realtime disconnected — syncing via fallback polling...
+          Realtime reconnecting — syncing via fallback polling...
         </div>
       )}
 
       {actionError && (
         <div className="flex items-center justify-between border-b border-danger-border bg-danger-bg px-4 py-2 text-xs font-bold text-danger-ink">
           <span>{actionError}</span>
-          <button onClick={() => setActionError(null)}>
+          <button onClick={() => setActionError(null)} aria-label="Dismiss error">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* 3-Column Command Center */}
-      <div className="mx-auto grid max-w-[1600px] gap-5 p-3 sm:p-4 lg:grid-cols-12">
-        {/* LEFT COLUMN: Game Flow Controls */}
+      {/* 3-Column Broadcast Control Center */}
+      <div className="mx-auto grid max-w-[1600px] gap-4 p-3 sm:p-5 lg:grid-cols-12">
+        {/* LEFT COLUMN: Game Flow & Timer */}
         <aside
           className={`space-y-4 lg:col-span-3 lg:block ${mobileTab === 'controls' ? 'block' : 'hidden'}`}
         >
-          <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
+          <div className="card-shadow theme-transition rounded-xl border border-line bg-surface p-4">
             <h2 className="text-xs font-bold tracking-wider text-ink-muted uppercase">
-              Game Flow Controls
+              Session Flow
             </h2>
 
             <div className="mt-3 grid grid-cols-2 gap-2">
               {state.phase === 'LOBBY' ? (
                 <button
                   onClick={() => sendHostAction('start_game')}
-                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                  className="col-span-2 flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-success-solid py-2.5 text-sm font-bold text-white hover:bg-success-solid-hover"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  Start Game
+                  Start Session
                 </button>
               ) : state.phase === 'PAUSED' ? (
                 <button
                   onClick={() => sendHostAction('resume_game')}
-                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                  className="col-span-2 flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-success-solid py-2.5 text-sm font-bold text-white hover:bg-success-solid-hover"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  Resume Game
+                  Resume Session
                 </button>
               ) : (
                 <button
                   onClick={() => sendHostAction('pause_game')}
                   disabled={state.phase !== 'QUESTION_ACTIVE'}
-                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+                  className="col-span-2 flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-warning-solid py-2 text-xs font-bold text-white hover:bg-warning-solid-hover disabled:opacity-40"
                 >
                   <Pause className="h-4 w-4" />
-                  Pause Game
+                  Pause Session
                 </button>
               )}
 
               <button
                 onClick={() => sendHostAction('prev_question', { rerun: false })}
                 disabled={state.currentQuestionIndex === 0 || state.phase === 'LOBBY'}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
-                title="Review previous question without changing scores"
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt py-2 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
               >
                 <SkipBack className="h-3.5 w-3.5" />
                 Review Prev
@@ -459,7 +460,7 @@ export function HostControlDashboard() {
               <button
                 onClick={() => sendHostAction('next_question')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
-                className="flex items-center justify-center gap-1.5 rounded-xl bg-accent py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-40"
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-accent py-2 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-40"
               >
                 Next
                 <SkipForward className="h-3.5 w-3.5" />
@@ -472,7 +473,7 @@ export function HostControlDashboard() {
                   }
                 }}
                 disabled={state.currentQuestionIndex === 0 || state.phase === 'LOBBY'}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt py-2 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Re-run Prev
@@ -481,7 +482,7 @@ export function HostControlDashboard() {
               <button
                 onClick={() => sendHostAction('restart_question')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt py-2 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Restart Q
@@ -490,7 +491,7 @@ export function HostControlDashboard() {
               <button
                 onClick={() => sendHostAction('skip_question')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
-                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+                className="col-span-2 flex min-h-[36px] items-center justify-center rounded-lg border border-line-strong bg-surface-alt py-2 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
               >
                 Skip Question
               </button>
@@ -498,7 +499,7 @@ export function HostControlDashboard() {
               <button
                 onClick={() => sendHostAction('reveal_answer')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-success-border bg-success-bg py-2.5 text-xs font-bold text-success-ink hover:opacity-90 disabled:opacity-40"
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-success-border bg-success-bg py-2 text-xs font-bold text-success-ink hover:opacity-90 disabled:opacity-40"
               >
                 <Eye className="h-3.5 w-3.5" />
                 Reveal
@@ -507,20 +508,20 @@ export function HostControlDashboard() {
               <button
                 onClick={() => sendHostAction('show_leaderboard')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-warning-border bg-warning-bg py-2.5 text-xs font-bold text-warning-ink hover:opacity-90 disabled:opacity-40"
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-warning-border bg-warning-bg py-2 text-xs font-bold text-warning-ink hover:opacity-90 disabled:opacity-40"
               >
                 <Trophy className="h-3.5 w-3.5" />
-                Leaderboard
+                Standings
               </button>
             </div>
           </div>
 
           {/* Timer Controls Pod */}
-          <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
+          <div className="card-shadow theme-transition rounded-xl border border-line bg-surface p-4">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-ink-muted uppercase">
                 <Clock className="h-3.5 w-3.5 text-accent-ink" />
-                Authoritative Timer
+                Question Clock
               </h2>
               <span className="font-mono-pin text-xl font-extrabold text-ink">
                 {state.timer.enabled ? `${seconds}s` : 'OFF'}
@@ -528,9 +529,9 @@ export function HostControlDashboard() {
             </div>
 
             {state.timer.enabled && (
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-alt">
+              <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-surface-alt">
                 <div
-                  className="h-full bg-gradient-to-r from-violet-600 to-fuchsia-500 transition-all duration-100"
+                  className={`h-full transition-all duration-100 ${timerBarColor}`}
                   style={{ width: `${progress * 100}%` }}
                 />
               </div>
@@ -541,14 +542,14 @@ export function HostControlDashboard() {
                 <button
                   key={sec}
                   onClick={() => sendHostAction('timer_add', { seconds: sec })}
-                  className="rounded-lg border border-success-border bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
+                  className="font-mono-pin min-h-[34px] rounded-lg border border-success-border bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
                 >
                   +{sec}s
                 </button>
               ))}
               <button
                 onClick={() => sendHostAction('timer_reduce', { seconds: 5 })}
-                className="rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
+                className="font-mono-pin min-h-[34px] rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
               >
                 -5s
               </button>
@@ -556,13 +557,13 @@ export function HostControlDashboard() {
                 onClick={() =>
                   sendHostAction(state.timer.isPaused ? 'timer_resume' : 'timer_pause')
                 }
-                className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
+                className="min-h-[34px] rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
               >
                 {state.timer.isPaused ? 'Resume' : 'Pause'}
               </button>
               <button
                 onClick={() => sendHostAction('timer_end_now')}
-                className="rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-bold text-danger-ink hover:opacity-90"
+                className="min-h-[34px] rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-bold text-danger-ink hover:opacity-90"
               >
                 End Now
               </button>
@@ -575,7 +576,7 @@ export function HostControlDashboard() {
                 max={600}
                 value={customSec}
                 onChange={(e) => setCustomSec(e.target.value)}
-                className="w-20 rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1.5 text-xs font-bold text-ink"
+                className="font-mono-pin w-20 rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1.5 text-xs font-bold text-ink"
               />
               <button
                 onClick={() =>
@@ -583,7 +584,7 @@ export function HostControlDashboard() {
                 }
                 className="flex-1 rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
               >
-                Set Custom
+                Set
               </button>
               <button
                 onClick={() => sendHostAction('timer_disable')}
@@ -595,62 +596,68 @@ export function HostControlDashboard() {
           </div>
         </aside>
 
-        {/* CENTER STAGE: Live Question + Real-Time Answer Monitoring */}
+        {/* CENTER STAGE: Projection-Ready Live Question + Answer Analytics */}
         <main
-          className={`space-y-5 lg:col-span-5 lg:block ${mobileTab === 'stage' ? 'block' : 'hidden'}`}
+          className={`space-y-4 lg:col-span-5 lg:block ${mobileTab === 'stage' ? 'block' : 'hidden'}`}
         >
           {state.phase === 'LOBBY' ? (
-            <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-8 text-center">
-              <p className="text-xs font-bold tracking-widest text-accent-ink uppercase">
+            <div className="card-shadow theme-transition rounded-xl border border-line bg-surface p-6 text-center sm:p-8">
+              <p className="font-mono-pin text-xs font-bold tracking-widest text-accent-ink uppercase">
                 Waiting Lobby
               </p>
-              <h2 className="mt-2 text-3xl font-extrabold text-ink">
-                {activePlayers.length} {activePlayers.length === 1 ? 'Player' : 'Players'} Ready
+              <h2 className="tabular-nums mt-2 text-2xl font-extrabold text-ink sm:text-3xl 2xl:text-4xl">
+                {activePlayers.length} {activePlayers.length === 1 ? 'Participant' : 'Participants'}{' '}
+                Ready
               </h2>
               <p className="mt-2 text-sm text-ink-muted">
-                Share PIN <span className="font-mono-pin font-bold text-ink">{state.gamePin}</span>{' '}
-                or click Copy Link above. Press Start Game when ready!
+                Share PIN{' '}
+                <span className="font-mono-pin font-bold text-ink">{state.gamePin}</span> or use
+                Copy Link above.
               </p>
               {state.settings.mode === 'TEAM' && (
-                <div className="mt-6 grid grid-cols-2 gap-3">
+                <div className="mt-6 grid gap-3 sm:grid-cols-2">
                   {state.teams.map((t) => (
                     <div
                       key={t.id}
-                      className="rounded-2xl border border-line bg-surface-alt p-3"
-                      style={{ borderTopWidth: 4, borderTopColor: t.color }}
+                      className="rounded-xl border border-line bg-surface-alt p-3.5 text-left"
+                      style={{ borderLeftWidth: 4, borderLeftColor: t.color }}
                     >
                       <div className="font-bold text-ink">{t.name}</div>
-                      <div className="text-xs text-ink-muted">{t.memberCount} members</div>
+                      <div className="tabular-nums text-xs text-ink-muted">
+                        {t.memberCount} members
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
           ) : state.phase === 'LEADERBOARD' || state.phase === 'FINISHED' ? (
-            <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-6">
+            <div className="card-shadow theme-transition rounded-xl border border-line bg-surface p-5 sm:p-6">
               <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-xl font-extrabold text-ink">
-                  <Trophy className="h-6 w-6 text-amber-500" />
-                  {state.phase === 'FINISHED' ? 'Final Standings' : 'Current Leaderboard'}
+                <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink sm:text-xl">
+                  <Trophy className="h-5 w-5 text-warning-solid" />
+                  {state.phase === 'FINISHED' ? 'Final Standings' : 'Current Standings'}
                 </h2>
-                <span className="text-xs text-ink-muted">
-                  Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
+                <span className="font-mono-pin text-xs text-ink-muted">
+                  Q{state.currentQuestionIndex + 1} / {state.totalQuestions}
                 </span>
               </div>
 
               {state.settings.mode === 'TEAM' && state.teamLeaderboard && (
-                <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
                   {state.teamLeaderboard.map((t, i) => (
                     <div
                       key={t.id}
-                      className="flex items-center justify-between rounded-2xl border border-line bg-surface-alt p-4"
-                      style={{ borderLeftWidth: 6, borderLeftColor: t.color }}
+                      className="flex items-center justify-between rounded-xl border border-line bg-surface-alt p-3.5"
+                      style={{ borderLeftWidth: 5, borderLeftColor: t.color }}
                     >
                       <div>
-                        <div className="text-xs text-ink-muted">#{i + 1} Team</div>
+                        <div className="font-mono-pin text-[11px] font-semibold text-ink-muted">
+                          #{i + 1} Team
+                        </div>
                         <div className="font-bold text-ink">{t.name}</div>
                       </div>
-                      <div className="font-mono-pin text-lg font-extrabold text-warning-ink">
+                      <div className="font-mono-pin text-lg font-extrabold text-ink">
                         {t.totalScore}
                       </div>
                     </div>
@@ -662,16 +669,16 @@ export function HostControlDashboard() {
                 {(state.leaderboard ?? []).slice(0, 10).map((entry) => (
                   <div
                     key={entry.participantId}
-                    className="flex items-center justify-between rounded-2xl border border-line bg-surface-alt px-4 py-3"
+                    className="flex items-center justify-between rounded-xl border border-line bg-surface-alt px-3.5 py-2.5"
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono-pin w-6 text-sm font-bold text-ink-muted">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="font-mono-pin w-6 shrink-0 text-sm font-bold text-ink-muted">
                         #{entry.rank}
                       </span>
-                      <span className="text-xl">{entry.avatar}</span>
-                      <span className="font-bold text-ink">{entry.nickname}</span>
+                      <PlayerAvatar avatarId={entry.avatar} size="sm" />
+                      <span className="truncate font-bold text-ink">{entry.nickname}</span>
                     </div>
-                    <div className="font-mono-pin font-extrabold text-success-ink">
+                    <div className="font-mono-pin shrink-0 font-extrabold text-success-ink">
                       {entry.score} pts
                     </div>
                   </div>
@@ -681,21 +688,23 @@ export function HostControlDashboard() {
           ) : (
             q && (
               <>
-                <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-6">
-                  <div className="flex items-center justify-between text-xs font-bold text-accent-ink uppercase">
+                <div className="card-shadow theme-transition rounded-xl border border-line bg-surface p-5 sm:p-6">
+                  <div className="font-mono-pin flex items-center justify-between text-xs font-bold text-accent-ink uppercase">
                     <span>
-                      Question {state.currentQuestionIndex + 1} of {state.totalQuestions}
+                      Question {state.currentQuestionIndex + 1} / {state.totalQuestions}
                     </span>
                     <span>
                       {q.type.replace('_', ' ')} • {q.points} pts
                     </span>
                   </div>
-                  <h2 className="mt-3 text-xl font-extrabold text-ink">{q.title}</h2>
+                  <h2 className="mt-3 text-lg font-extrabold text-ink sm:text-xl 2xl:text-2xl">
+                    {q.title}
+                  </h2>
                   {q.mediaUrl && q.mediaType === 'IMAGE' && (
                     <img
                       src={resolveMediaUrl(q.mediaUrl)}
                       alt="Question"
-                      className="mt-4 max-h-48 rounded-2xl object-contain"
+                      className="mt-4 max-h-52 rounded-xl object-contain"
                     />
                   )}
                   {q.mediaUrl && q.mediaType === 'VIDEO' && (
@@ -703,78 +712,95 @@ export function HostControlDashboard() {
                       src={resolveMediaUrl(q.mediaUrl)}
                       controls
                       playsInline
-                      className="mt-4 max-h-56 w-full rounded-2xl bg-black object-contain"
+                      className="mt-4 max-h-56 w-full rounded-xl bg-black object-contain"
                     />
                   )}
                   <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                    {q.options.map((opt) => (
+                    {q.options.map((opt, idx) => (
                       <div
                         key={opt.id}
-                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm font-bold ${
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm font-bold ${
                           opt.isCorrect
                             ? 'border-success-border bg-success-bg text-success-ink'
                             : 'border-line bg-surface-alt text-ink-muted'
                         }`}
                       >
-                        <span>{opt.text}</span>
-                        {opt.isCorrect && <CheckCircle2 className="h-4 w-4 text-success-ink" />}
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="font-mono-pin flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-bold text-white"
+                            style={{ backgroundColor: opt.color }}
+                          >
+                            {OPTION_LABELS[idx] ?? idx + 1}
+                          </span>
+                          <span className="truncate">{opt.text}</span>
+                        </div>
+                        {opt.isCorrect && (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-success-ink" />
+                        )}
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* Real-Time Answer Monitoring */}
+                {/* Live Answer Distribution */}
                 {stats && (
-                  <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-6">
+                  <div className="card-shadow theme-transition rounded-xl border border-line bg-surface p-5 sm:p-6">
                     <div className="flex items-center justify-between">
-                      <h3 className="flex items-center gap-2 text-sm font-bold text-ink uppercase">
+                      <h3 className="flex items-center gap-2 text-xs font-bold tracking-wider text-ink uppercase">
                         <BarChart3 className="h-4 w-4 text-accent-ink" />
-                        Live Answer Monitoring
+                        Live Responses
                       </h3>
-                      <span className="text-xs font-semibold text-ink-muted">
-                        {stats.answeredCount} / {stats.totalParticipants} answered
+                      <span className="font-mono-pin text-xs font-semibold text-ink-muted">
+                        {stats.answeredCount} / {stats.totalParticipants} submitted
                       </span>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-4 gap-2 text-center">
-                      <div className="rounded-xl border border-line bg-surface-alt p-2.5">
-                        <div className="text-lg font-extrabold text-ink">{stats.answeredCount}</div>
+                    <div className="mt-3.5 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+                      <div className="rounded-lg border border-line bg-surface-alt p-2.5">
+                        <div className="font-mono-pin text-lg font-extrabold text-ink">
+                          {stats.answeredCount}
+                        </div>
                         <div className="text-[11px] text-ink-muted">Answered</div>
                       </div>
-                      <div className="rounded-xl border border-line bg-surface-alt p-2.5">
-                        <div className="text-lg font-extrabold text-ink-muted">
+                      <div className="rounded-lg border border-line bg-surface-alt p-2.5">
+                        <div className="font-mono-pin text-lg font-extrabold text-ink-muted">
                           {stats.unansweredCount}
                         </div>
                         <div className="text-[11px] text-ink-muted">Waiting</div>
                       </div>
-                      <div className="rounded-xl border border-success-border bg-success-bg p-2.5">
-                        <div className="text-lg font-extrabold text-success-ink">
+                      <div className="rounded-lg border border-success-border bg-success-bg p-2.5">
+                        <div className="font-mono-pin text-lg font-extrabold text-success-ink">
                           {stats.correctCount}
                         </div>
                         <div className="text-[11px] text-success-ink">Correct</div>
                       </div>
-                      <div className="rounded-xl border border-danger-border bg-danger-bg p-2.5">
-                        <div className="text-lg font-extrabold text-danger-ink">
+                      <div className="rounded-lg border border-danger-border bg-danger-bg p-2.5">
+                        <div className="font-mono-pin text-lg font-extrabold text-danger-ink">
                           {stats.incorrectCount}
                         </div>
                         <div className="text-[11px] text-danger-ink">Incorrect</div>
                       </div>
                     </div>
 
-                    {/* Distribution Bars */}
                     {stats.distribution.length > 0 && (
-                      <div className="mt-5 space-y-2.5">
-                        {stats.distribution.map((d) => (
+                      <div className="mt-4 space-y-2.5">
+                        {stats.distribution.map((d, idx) => (
                           <div key={d.optionId}>
-                            <div className="mb-1 flex justify-between text-xs font-semibold">
-                              <span className="text-ink">
-                                {d.text} {d.isCorrect ? '✓' : ''}
+                            <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                              <span className="inline-flex min-w-0 items-center gap-1.5 text-ink">
+                                <span className="font-mono-pin text-ink-subtle">
+                                  {OPTION_LABELS[idx] ?? idx + 1}.
+                                </span>
+                                <span className="truncate">{d.text}</span>
+                                {d.isCorrect && (
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-success-ink" />
+                                )}
                               </span>
-                              <span className="text-ink-muted">
+                              <span className="font-mono-pin shrink-0 text-ink-muted">
                                 {d.count} ({d.percentage}%)
                               </span>
                             </div>
-                            <div className="h-3 w-full overflow-hidden rounded-full bg-surface-alt">
+                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-alt">
                               <div
                                 className="h-full rounded-full transition-all duration-300"
                                 style={{
@@ -788,18 +814,17 @@ export function HostControlDashboard() {
                       </div>
                     )}
 
-                    {/* Short Answer Live Responses + Host Override */}
                     {stats.shortAnswers.length > 0 && (
                       <div className="mt-4 space-y-2">
                         <p className="text-xs font-bold text-ink-muted uppercase">
-                          Submitted Text Answers (Click to override)
+                          Text Responses (Click status to override)
                         </p>
                         {stats.shortAnswers.map((sa) => (
                           <div
                             key={sa.participantId}
-                            className="flex items-center justify-between rounded-xl border border-line bg-surface-alt px-3 py-2 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs"
                           >
-                            <div>
+                            <div className="min-w-0">
                               <span className="font-bold text-ink">{sa.nickname}: </span>
                               <span className="text-ink-muted">{sa.textAnswer}</span>
                             </div>
@@ -811,7 +836,7 @@ export function HostControlDashboard() {
                                   isCorrect: !sa.isCorrect,
                                 })
                               }
-                              className={`rounded-lg px-2.5 py-1 font-bold ${
+                              className={`shrink-0 rounded-md px-2.5 py-1 font-bold ${
                                 sa.isCorrect
                                   ? 'bg-success-bg text-success-ink'
                                   : 'bg-danger-bg text-danger-ink'
@@ -830,13 +855,12 @@ export function HostControlDashboard() {
           )}
         </main>
 
-        {/* RIGHT COLUMN: Participant Management Panel */}
+        {/* RIGHT COLUMN: Participant Roster & Moderation */}
         <aside
           className={`space-y-4 lg:col-span-4 lg:block ${mobileTab === 'players' ? 'block' : 'hidden'}`}
         >
-          {/* Pending Approvals */}
           {pendingPlayers.length > 0 && (
-            <div className="rounded-2xl border border-warning-border bg-warning-bg p-4">
+            <div className="rounded-xl border border-warning-border bg-warning-bg p-4">
               <h2 className="text-xs font-bold tracking-wider text-warning-ink uppercase">
                 Approval Queue ({pendingPlayers.length})
               </h2>
@@ -844,11 +868,11 @@ export function HostControlDashboard() {
                 {pendingPlayers.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between rounded-xl border border-line bg-surface px-3 py-2"
+                    className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2"
                   >
-                    <div className="flex items-center gap-2 text-sm font-bold text-ink">
-                      <span>{p.avatar}</span>
-                      <span>{p.nickname}</span>
+                    <div className="flex min-w-0 items-center gap-2.5 text-sm font-bold text-ink">
+                      <PlayerAvatar avatarId={p.avatar} size="xs" />
+                      <span className="truncate">{p.nickname}</span>
                     </div>
                     <div className="flex gap-1.5">
                       <button
@@ -858,8 +882,9 @@ export function HostControlDashboard() {
                             approved: true,
                           })
                         }
-                        className="rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
+                        className="rounded-md bg-success-solid p-1.5 text-white hover:bg-success-solid-hover"
                         title="Approve"
+                        aria-label={`Approve ${p.nickname}`}
                       >
                         <UserCheck className="h-4 w-4" />
                       </button>
@@ -870,8 +895,9 @@ export function HostControlDashboard() {
                             approved: false,
                           })
                         }
-                        className="rounded-lg bg-danger-solid p-1.5 text-white hover:bg-danger-solid-hover"
+                        className="rounded-md bg-danger-solid p-1.5 text-white hover:bg-danger-solid-hover"
                         title="Reject"
+                        aria-label={`Reject ${p.nickname}`}
                       >
                         <UserX className="h-4 w-4" />
                       </button>
@@ -882,19 +908,16 @@ export function HostControlDashboard() {
             </div>
           )}
 
-          {/* Active Roster */}
-          <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-xs font-bold tracking-wider text-ink-muted uppercase">
-                <Users className="h-4 w-4 text-accent-ink" />
-                Participants ({activePlayers.length})
-              </h2>
-            </div>
+          <div className="card-shadow theme-transition rounded-xl border border-line bg-surface p-4">
+            <h2 className="flex items-center gap-2 text-xs font-bold tracking-wider text-ink-muted uppercase">
+              <Users className="h-4 w-4 text-accent-ink" />
+              Participants ({activePlayers.length})
+            </h2>
 
-            <div className="mt-3 max-h-[540px] space-y-2 overflow-y-auto pr-1">
+            <div className="mt-3 max-h-[520px] space-y-2 overflow-y-auto pr-1">
               {activePlayers.length === 0 ? (
                 <p className="py-8 text-center text-xs text-ink-subtle">
-                  Waiting for players to join...
+                  Waiting for participants to join...
                 </p>
               ) : (
                 activePlayers.map((p) => {
@@ -906,25 +929,25 @@ export function HostControlDashboard() {
                     <div
                       key={p.id}
                       onClick={() => setSelectedParticipantId(p.id)}
-                      className={`flex cursor-pointer items-center justify-between rounded-xl border p-2.5 transition ${
+                      className={`flex cursor-pointer items-center justify-between rounded-lg border p-2.5 transition ${
                         selectedParticipant?.id === p.id
                           ? 'border-accent bg-accent-soft'
                           : 'border-line bg-surface-alt hover:border-line-strong'
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="font-mono-pin w-5 text-xs font-bold text-ink-subtle">
+                        <span className="font-mono-pin w-5 shrink-0 text-xs font-bold text-ink-subtle">
                           #{p.rank || '-'}
                         </span>
-                        <span className="text-lg">{p.avatar}</span>
+                        <PlayerAvatar avatarId={p.avatar} size="sm" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="truncate text-sm font-bold text-ink">
                               {p.nickname}
                             </span>
                             <span
-                              className={`h-2 w-2 rounded-full ${
-                                isOnline ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                              className={`h-2 w-2 shrink-0 rounded-full ${
+                                isOnline ? 'bg-success-solid' : 'bg-ink-subtle/40'
                               }`}
                               title={isOnline ? 'Connected' : 'Offline'}
                             />
@@ -940,12 +963,12 @@ export function HostControlDashboard() {
                             )}
                           </div>
                           <div className="text-[11px] text-ink-muted">
-                            {p.hasAnsweredCurrent ? 'Submitted' : 'Thinking...'}
+                            {p.hasAnsweredCurrent ? 'Submitted' : 'Waiting'}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2">
                         <span className="font-mono-pin text-sm font-extrabold text-success-ink">
                           {p.score}
                         </span>
@@ -958,20 +981,20 @@ export function HostControlDashboard() {
             </div>
           </div>
 
-          {/* Selected Participant Moderation & Score Drawer (live derived from state!) */}
           {selectedParticipant && (
-            <div className="card-shadow rounded-2xl border border-accent-border bg-surface p-4">
+            <div className="card-shadow rounded-xl border border-accent-border bg-surface p-4">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 font-bold text-ink">
-                  <span>{selectedParticipant.avatar}</span>
-                  <span>{selectedParticipant.nickname}</span>
-                  <span className="font-mono-pin text-xs text-success-ink">
+                <div className="flex min-w-0 items-center gap-2 font-bold text-ink">
+                  <PlayerAvatar avatarId={selectedParticipant.avatar} size="xs" />
+                  <span className="truncate">{selectedParticipant.nickname}</span>
+                  <span className="font-mono-pin shrink-0 text-xs text-success-ink">
                     ({selectedParticipant.score} pts)
                   </span>
                 </div>
                 <button
                   onClick={() => setSelectedParticipantId(null)}
                   className="text-ink-muted hover:text-ink"
+                  aria-label="Close moderation drawer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -985,9 +1008,10 @@ export function HostControlDashboard() {
                       delta: 100,
                     })
                   }
-                  className="flex items-center justify-center gap-1 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
+                  className="font-mono-pin flex min-h-[34px] items-center justify-center gap-0.5 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
                 >
-                  <Plus className="h-3 w-3" /> 100
+                  <Plus className="h-3 w-3" />
+                  100
                 </button>
                 <button
                   onClick={() =>
@@ -996,9 +1020,10 @@ export function HostControlDashboard() {
                       delta: 500,
                     })
                   }
-                  className="flex items-center justify-center gap-1 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
+                  className="font-mono-pin flex min-h-[34px] items-center justify-center gap-0.5 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
                 >
-                  <Plus className="h-3 w-3" /> 500
+                  <Plus className="h-3 w-3" />
+                  500
                 </button>
                 <button
                   onClick={() =>
@@ -1007,15 +1032,16 @@ export function HostControlDashboard() {
                       delta: -100,
                     })
                   }
-                  className="flex items-center justify-center gap-1 rounded-lg bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
+                  className="font-mono-pin flex min-h-[34px] items-center justify-center gap-0.5 rounded-lg bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
                 >
-                  <Minus className="h-3 w-3" /> 100
+                  <Minus className="h-3 w-3" />
+                  100
                 </button>
                 <button
                   onClick={() =>
                     sendHostAction('reset_score', { participantId: selectedParticipant.id })
                   }
-                  className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
+                  className="min-h-[34px] rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
                 >
                   Reset
                 </button>
@@ -1053,9 +1079,9 @@ export function HostControlDashboard() {
                       muted: !selectedParticipant.isMuted,
                     })
                   }
-                  className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover"
+                  className="min-h-[36px] rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover"
                 >
-                  {selectedParticipant.isMuted ? 'Unmute Sounds' : 'Mute Sounds'}
+                  {selectedParticipant.isMuted ? 'Unmute Audio' : 'Mute Audio'}
                 </button>
                 <button
                   onClick={() =>
@@ -1064,7 +1090,7 @@ export function HostControlDashboard() {
                       disqualified: !selectedParticipant.isDisqualified,
                     })
                   }
-                  className="rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-semibold text-warning-ink hover:opacity-90"
+                  className="min-h-[36px] rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-semibold text-warning-ink hover:opacity-90"
                 >
                   {selectedParticipant.isDisqualified ? 'Requalify' : 'Disqualify'}
                 </button>
@@ -1076,7 +1102,7 @@ export function HostControlDashboard() {
                     });
                     setSelectedParticipantId(null);
                   }}
-                  className="rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-semibold text-danger-ink hover:opacity-90"
+                  className="min-h-[36px] rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-semibold text-danger-ink hover:opacity-90"
                 >
                   Remove
                 </button>
@@ -1088,7 +1114,7 @@ export function HostControlDashboard() {
                     });
                     setSelectedParticipantId(null);
                   }}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-danger-solid py-1.5 text-xs font-bold text-white hover:bg-danger-solid-hover"
+                  className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-danger-solid py-1.5 text-xs font-bold text-white hover:bg-danger-solid-hover"
                 >
                   <Ban className="h-3 w-3" />
                   Block

@@ -6,22 +6,28 @@ import { getSupabase } from '../lib/supabase.js';
 
 const app = createApp();
 
-describe('Core REST API (Supabase)', () => {
+describe('Core REST API & Security Hardening (QUIZFAN)', () => {
   let hostToken = '';
   let adminToken = '';
+  let adminId = '';
   let createdQuizId = '';
   let createdSessionId = '';
   let createdPin = '';
   let createdUserId = '';
+  let lockoutUserId = '';
 
-  const testHostEmail = `Test-Host-${Date.now()}@QuizPulse.dev`;
+  const testHostEmail = `Test-Host-${Date.now()}@QuizFan.app`;
+  const testHostPassword = 'Secure#Host2026!';
+  const lockoutEmail = `lockout-${Date.now()}@quizfan.app`;
 
   beforeAll(async () => {
-    const adminRes = await request(app)
-      .post('/api/auth/login')
-      .send({ email: 'admin@quizpulse.dev', password: 'admin123' });
+    const adminRes = await request(app).post('/api/auth/login').send({
+      email: process.env.SEED_ADMIN_EMAIL || 'admin@quizfan.app',
+      password: process.env.SEED_ADMIN_PASSWORD || 'Admin@QuizFan2026!',
+    });
     expect(adminRes.status).toBe(200);
     adminToken = adminRes.body.token;
+    adminId = adminRes.body.user.id;
   });
 
   afterAll(async () => {
@@ -32,19 +38,42 @@ describe('Core REST API (Supabase)', () => {
     if (createdUserId) {
       await supabase.from('users').delete().eq('id', createdUserId);
     }
+    if (lockoutUserId) {
+      await supabase.from('users').delete().eq('id', lockoutUserId);
+    }
   });
 
-  it('responds on /api/health', async () => {
+  it('responds on /api/health with security headers and QUIZFAN branding', async () => {
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
-    expect(res.body.backend).toBe('supabase');
+    expect(res.body.app).toContain('QUIZFAN');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
   });
 
-  it('normalizes email case, registers a HOST, enforces RBAC, and revokes disabled users immediately', async () => {
-    const reg = await request(app).post('/api/auth/register').send({
+  it('enforces strong password rules, honeypot check, RBAC, and session revocation', async () => {
+    // Reject weak password
+    const weak = await request(app).post('/api/auth/register').send({
       email: testHostEmail,
       password: 'password123',
+      displayName: 'Test Host',
+    });
+    expect(weak.status).toBe(400);
+
+    // Reject honeypot bot submission
+    const bot = await request(app).post('/api/auth/register').send({
+      email: testHostEmail,
+      password: testHostPassword,
+      displayName: 'Test Host',
+      website: 'https://spam.example',
+    });
+    expect(bot.status).toBe(400);
+
+    // Valid secure registration
+    const reg = await request(app).post('/api/auth/register').send({
+      email: testHostEmail,
+      password: testHostPassword,
       displayName: 'Test Host',
     });
     expect(reg.status).toBe(201);
@@ -56,7 +85,7 @@ describe('Core REST API (Supabase)', () => {
     // Duplicate email with different casing must be rejected
     const dup = await request(app).post('/api/auth/register').send({
       email: testHostEmail.toLowerCase(),
-      password: 'password123',
+      password: testHostPassword,
       displayName: 'Dup Host',
     });
     expect(dup.status).toBe(409);
@@ -67,14 +96,30 @@ describe('Core REST API (Supabase)', () => {
       .set('Authorization', `Bearer ${hostToken}`);
     expect(forbidden.status).toBe(403);
 
-    // Admin can access admin endpoints
-    const allowed = await request(app)
-      .get('/api/admin/users')
-      .set('Authorization', `Bearer ${adminToken}`);
-    expect(allowed.status).toBe(200);
-    expect(Array.isArray(allowed.body.users)).toBe(true);
+    // Admin cannot self-disable
+    const selfDisable = await request(app)
+      .patch(`/api/admin/users/${adminId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: false });
+    expect(selfDisable.status).toBe(400);
 
-    // Disabling user immediately invalidates their existing JWT
+    // Password change revokes previous JWT and issues a fresh one
+    const oldToken = hostToken;
+    const nextPassword = 'Rotated#Host2026!';
+    const changeRes = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({ currentPassword: testHostPassword, newPassword: nextPassword });
+    expect(changeRes.status).toBe(200);
+    expect(changeRes.body.token).toBeTruthy();
+    hostToken = changeRes.body.token;
+
+    const oldTokenAttempt = await request(app)
+      .get('/api/quizzes')
+      .set('Authorization', `Bearer ${oldToken}`);
+    expect(oldTokenAttempt.status).toBe(401);
+
+    // Disabling user immediately revokes their active JWT
     const disableRes = await request(app)
       .patch(`/api/admin/users/${createdUserId}`)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -86,13 +131,47 @@ describe('Core REST API (Supabase)', () => {
       .set('Authorization', `Bearer ${hostToken}`);
     expect(blockedRes.status).toBe(401);
 
-    // Re-enable user for remaining tests
+    // Re-enable user and re-login for remaining tests
     const enableRes = await request(app)
       .patch(`/api/admin/users/${createdUserId}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ isActive: true });
     expect(enableRes.status).toBe(200);
-  });
+
+    const relogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: testHostEmail, password: nextPassword });
+    expect(relogin.status).toBe(200);
+    hostToken = relogin.body.token;
+  }, 20000);
+
+  it('locks an account for 15 minutes after 5 failed sign-in attempts', async () => {
+    const reg = await request(app).post('/api/auth/register').send({
+      email: lockoutEmail,
+      password: 'Lockout#Pass2026!',
+      displayName: 'Lockout Test',
+    });
+    expect(reg.status).toBe(201);
+    lockoutUserId = reg.body.user.id;
+
+    for (let i = 0; i < 4; i++) {
+      const fail = await request(app)
+        .post('/api/auth/login')
+        .send({ email: lockoutEmail, password: 'WrongPassword1!' });
+      expect(fail.status).toBe(401);
+    }
+
+    const fifth = await request(app)
+      .post('/api/auth/login')
+      .send({ email: lockoutEmail, password: 'WrongPassword1!' });
+    expect(fifth.status).toBe(429);
+
+    // Even the correct password is blocked while locked
+    const duringLock = await request(app)
+      .post('/api/auth/login')
+      .send({ email: lockoutEmail, password: 'Lockout#Pass2026!' });
+    expect(duringLock.status).toBe(429);
+  }, 20000);
 
   it('supports full Quiz and Question CRUD, validation, duplicate, and reorder', async () => {
     const createQuiz = await request(app)
@@ -102,7 +181,6 @@ describe('Core REST API (Supabase)', () => {
     expect(createQuiz.status).toBe(201);
     createdQuizId = createQuiz.body.quiz.id;
 
-    // Reject question with no correct option
     const invalidQ = await request(app)
       .post(`/api/quizzes/${createdQuizId}/questions`)
       .set('Authorization', `Bearer ${hostToken}`)
@@ -110,8 +188,8 @@ describe('Core REST API (Supabase)', () => {
         type: 'MCQ_SINGLE',
         title: 'Invalid question?',
         options: [
-          { orderIndex: 0, text: 'A', color: '#E21B3C', isCorrect: false },
-          { orderIndex: 1, text: 'B', color: '#1368CE', isCorrect: false },
+          { orderIndex: 0, text: 'A', color: '#DC2626', isCorrect: false },
+          { orderIndex: 1, text: 'B', color: '#1D4ED8', isCorrect: false },
         ],
       });
     expect(invalidQ.status).toBe(400);
@@ -125,8 +203,8 @@ describe('Core REST API (Supabase)', () => {
         timeLimitSec: 20,
         points: 1000,
         options: [
-          { orderIndex: 0, text: 'A', color: '#E21B3C', isCorrect: true },
-          { orderIndex: 1, text: 'B', color: '#1368CE', isCorrect: false },
+          { orderIndex: 0, text: 'A', color: '#DC2626', isCorrect: true },
+          { orderIndex: 1, text: 'B', color: '#1D4ED8', isCorrect: false },
         ],
       });
     expect(addQ1.status).toBe(201);

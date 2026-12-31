@@ -33,12 +33,12 @@ export async function requireAuth(
     return;
   }
 
-  // Always check live user status & role so disabled/demoted accounts are revoked immediately
+  // Always check live user status, role, and token_version so disabled/logged-out/password-changed sessions revoke immediately
   try {
     const supabase = getSupabase();
     const { data: user, error } = await supabase
       .from('users')
-      .select('id, email, display_name, role, is_active')
+      .select('id, email, display_name, role, is_active, token_version')
       .eq('id', decoded.userId)
       .maybeSingle();
 
@@ -47,11 +47,18 @@ export async function requireAuth(
       return;
     }
 
+    const currentVersion = user.token_version ?? 1;
+    if (decoded.tokenVersion !== currentVersion) {
+      res.status(401).json({ error: 'Session expired. Please sign in again.' });
+      return;
+    }
+
     req.user = {
       userId: user.id,
       email: user.email,
       role: user.role as UserRole,
       displayName: user.display_name,
+      tokenVersion: currentVersion,
     };
     next();
   } catch (err) {

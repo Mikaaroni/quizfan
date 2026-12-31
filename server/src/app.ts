@@ -1,6 +1,5 @@
 import express from 'express';
 import cors from 'cors';
-import rateLimit from 'express-rate-limit';
 import { authRouter } from './routes/auth.js';
 import { quizzesRouter } from './routes/quizzes.js';
 import { mediaRouter } from './routes/media.js';
@@ -10,7 +9,6 @@ import { sessionsRouter } from './routes/sessions.js';
 export function getAllowedOrigins(): string | string[] | boolean {
   const raw = process.env.CLIENT_ORIGIN?.trim();
   if (!raw) {
-    // On Vercel, frontend and /api share the same origin by default
     return process.env.VERCEL === '1' ? true : 'http://localhost:5173';
   }
   const list = raw
@@ -22,7 +20,17 @@ export function getAllowedOrigins(): string | string[] | boolean {
 
 export function createApp() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Baseline HTTP security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
 
   app.use(
     cors({
@@ -32,18 +40,11 @@ export function createApp() {
   );
   app.use(express.json({ limit: '2mb' }));
 
-  const authLimiter = rateLimit({
-    windowMs: 60 * 1000,
-    max: 60,
-    standardHeaders: true,
-    legacyHeaders: false,
-  });
-
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, backend: 'supabase', timestamp: Date.now() });
+    res.json({ ok: true, app: 'QUIZFAN - Quiz System by irfan', backend: 'supabase', timestamp: Date.now() });
   });
 
-  app.use('/api/auth', authLimiter, authRouter);
+  app.use('/api/auth', authRouter);
   app.use('/api/quizzes', quizzesRouter);
   app.use('/api/media', mediaRouter);
   app.use('/api/admin', adminRouter);

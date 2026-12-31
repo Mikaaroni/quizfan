@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getSupabase } from '../lib/supabase.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth, requireRole, type AuthenticatedRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 
 export const adminRouter = Router();
@@ -54,22 +54,44 @@ const updateUserSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-adminRouter.patch('/users/:id', asyncHandler(async (req, res) => {
+adminRouter.patch('/users/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
   const parsed = updateUserSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed' });
     return;
   }
 
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  const targetId = String(req.params.id);
+  if (targetId === req.user!.userId) {
+    if (parsed.data.isActive === false || parsed.data.role === 'HOST') {
+      res.status(400).json({ error: 'You cannot disable or demote your own admin account' });
+      return;
+    }
+  }
+
+  const supabase = getSupabase();
+  const { data: current } = await supabase
+    .from('users')
+    .select('token_version')
+    .eq('id', targetId)
+    .maybeSingle();
+
+  if (!current) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+    token_version: (current.token_version ?? 1) + 1,
+  };
   if (parsed.data.role !== undefined) patch.role = parsed.data.role;
   if (parsed.data.isActive !== undefined) patch.is_active = parsed.data.isActive;
 
-  const supabase = getSupabase();
   const { data: updated, error } = await supabase
     .from('users')
     .update(patch)
-    .eq('id', String(req.params.id))
+    .eq('id', targetId)
     .select('id, email, display_name, role, is_active')
     .maybeSingle();
 

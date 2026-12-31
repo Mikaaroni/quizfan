@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quizfun-shell-v1';
+const CACHE_NAME = 'quizfan-shell-v2';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {
@@ -19,12 +19,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  // Never intercept API calls, uploads, or Socket.IO requests
-  if (
-    request.url.includes('/api/') ||
-    request.url.includes('/socket.io/') ||
-    request.url.includes('/uploads/')
-  ) {
+  if (request.url.includes('/api/')) {
     return;
   }
 

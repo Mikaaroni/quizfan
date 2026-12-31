@@ -1,4 +1,5 @@
-const TOKEN_KEY = 'quizpulse_auth_token';
+const TOKEN_KEY = 'quizfan_auth_token';
+const LEGACY_TOKEN_KEY = 'quizpulse_auth_token';
 
 // Empty by default so Vercel & local Vite proxy use same-origin `/api/*` routes
 export const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
@@ -11,10 +12,11 @@ export function resolveMediaUrl(url?: string | null): string | undefined {
 }
 
 export function getAuthToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return localStorage.getItem(TOKEN_KEY) || localStorage.getItem(LEGACY_TOKEN_KEY);
 }
 
 export function setAuthToken(token: string | null) {
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
 }

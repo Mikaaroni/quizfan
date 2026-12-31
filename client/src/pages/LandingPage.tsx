@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { ArrowRight, Clock, ShieldCheck, Sliders, Users, Zap } from 'lucide-react';
+import {
+  ArrowRight,
+  Clock,
+  Layers,
+  Radio,
+  ShieldCheck,
+} from 'lucide-react';
+import { APP_FULL_TITLE, APP_NAME, APP_SUBTITLE } from '@quiz-platform/shared';
 import { Navbar } from '../components/Navbar';
 import { useAuth } from '../context/AuthContext';
 
@@ -12,118 +18,140 @@ export function LandingPage() {
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = pin.trim();
+    const cleaned = pin.replace(/\D/g, '').slice(0, 6);
     if (!cleaned) return;
     navigate(`/join?pin=${encodeURIComponent(cleaned)}`);
   };
 
   return (
-    <div className="theme-transition min-h-screen bg-page text-ink">
+    <div className="theme-transition flex min-h-dvh flex-col bg-page text-ink">
       <Navbar />
 
-      <main className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-24">
-        <div className="grid items-center gap-12 lg:grid-cols-2">
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
-          >
-            <span className="inline-flex items-center gap-2 rounded-full border border-accent-border bg-accent-soft px-3.5 py-1 text-xs font-semibold tracking-wide text-accent-ink uppercase">
-              <Zap className="h-3.5 w-3.5" />
-              Host-Authoritative Real-Time Quiz Engine
-            </span>
-            <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-ink sm:text-5xl lg:text-6xl">
-              Live quizzes with{' '}
-              <span className="bg-gradient-to-r from-violet-600 via-fuchsia-600 to-amber-500 bg-clip-text text-transparent dark:from-violet-400 dark:via-fuchsia-400 dark:to-amber-300">
-                total Host control.
-              </span>
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-10 sm:px-6 sm:py-14 lg:py-20">
+        <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
+          {/* Left: Product Identity & Primary Actions */}
+          <div className="lg:col-span-7">
+            <p className="font-mono-pin text-xs font-semibold tracking-widest text-accent-ink uppercase">
+              {APP_FULL_TITLE}
+            </p>
+            <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-ink sm:text-5xl lg:text-[3.25rem] lg:leading-[1.08]">
+              Real-time quizzes built for live rooms.
             </h1>
-            <p className="mt-5 max-w-xl text-lg text-ink-muted">
-              Pause timers, add bonus seconds, approve players, monitor live answer distributions,
-              and run Classic, Team, Practice, or Host-Controlled sessions across any device.
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-ink-muted sm:text-lg">
+              Run synchronized multiplayer sessions across phones, tablets, laptops, and projection
+              screens. Control every timer, question reveal, and leaderboard from one workspace.
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-4">
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <button
                 onClick={() => navigate(user ? '/host' : '/auth')}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-violet-600/20 transition hover:brightness-110"
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-bold text-white transition hover:bg-accent-hover sm:text-base"
               >
-                {user ? 'Open Host Studio' : 'Start Hosting Free'}
-                <ArrowRight className="h-5 w-5" />
+                {user ? 'Open Host Studio' : 'Host Sign In'}
+                <ArrowRight className="h-4.5 w-4.5" />
               </button>
               <button
                 onClick={() => navigate('/join')}
-                className="theme-transition inline-flex items-center gap-2 rounded-2xl border border-line-strong bg-surface px-6 py-3.5 text-base font-bold text-ink hover:bg-surface-hover"
+                className="theme-transition inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-5 py-3 text-sm font-bold text-ink hover:bg-surface-alt sm:text-base"
               >
-                Join with PIN
+                Join Session
               </button>
             </div>
-          </motion.div>
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.4, delay: 0.1 }}
-            className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-8 backdrop-blur"
-          >
-            <h2 className="text-xl font-bold text-ink">Have a Game PIN?</h2>
-            <p className="mt-1 text-sm text-ink-muted">
-              Enter the 6-digit PIN from your Host&apos;s screen to jump straight into the lobby.
-            </p>
-            <form onSubmit={handleJoinSubmit} className="mt-6 space-y-4">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={10}
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-                placeholder="Enter Game PIN (e.g. 482910)"
-                className="font-mono-pin theme-transition w-full rounded-2xl border border-line-strong bg-surface-alt px-5 py-4 text-center text-2xl font-bold tracking-[0.25em] text-ink placeholder:text-base placeholder:tracking-normal placeholder:text-ink-subtle focus:border-accent focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="w-full rounded-2xl bg-emerald-600 py-4 text-lg font-extrabold text-white transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
-              >
-                Enter Game Lobby
-              </button>
-            </form>
-          </motion.div>
+          {/* Right: Direct Game PIN Entry Panel */}
+          <div className="lg:col-span-5">
+            <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-6 sm:p-7">
+              <div className="flex items-center justify-between border-b border-line pb-4">
+                <div>
+                  <h2 className="text-base font-bold text-ink sm:text-lg">Enter a Live Session</h2>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Type the 6-digit PIN shown on the host screen.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-2 py-1 text-[11px] font-semibold text-success-ink">
+                  <Radio className="h-3 w-3" />
+                  Live
+                </span>
+              </div>
+
+              <form onSubmit={handleJoinSubmit} className="mt-5 space-y-4">
+                <div>
+                  <label
+                    htmlFor="landing-pin"
+                    className="mb-1.5 block text-xs font-semibold text-ink-muted uppercase"
+                  >
+                    Game PIN
+                  </label>
+                  <input
+                    id="landing-pin"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="font-mono-pin theme-transition w-full rounded-xl border border-line-strong bg-surface-alt px-4 py-3.5 text-center text-2xl font-bold tracking-[0.35em] text-ink placeholder:tracking-[0.35em] placeholder:text-ink-subtle focus:border-accent focus:outline-none sm:text-3xl"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={pin.length < 4}
+                  className="min-h-[48px] w-full rounded-xl bg-success-solid py-3.5 text-sm font-bold text-white transition hover:bg-success-solid-hover disabled:cursor-not-allowed disabled:opacity-45 sm:text-base"
+                >
+                  Continue to Lobby
+                </button>
+              </form>
+            </div>
+          </div>
         </div>
 
-        <section className="mt-24 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              icon: Clock,
-              title: 'Server-Synced Timers',
-              desc: 'Pause, resume, add +5/+10/+15s, reduce, or disable the clock with zero client drift.',
-            },
-            {
-              icon: Sliders,
-              title: 'Live Answer Analytics',
-              desc: 'Watch real-time submission counts, accuracy splits, and animated option distributions.',
-            },
-            {
-              icon: Users,
-              title: '4 Dynamic Game Modes',
-              desc: 'Run Classic, Team, Practice, or Host-Controlled sessions with 15+ custom rules.',
-            },
-            {
-              icon: ShieldCheck,
-              title: 'Anti-Cheat & Reconnect',
-              desc: 'Server-authoritative scoring, duplicate guards, lobby locks, and seamless mobile reconnect.',
-            },
-          ].map((feat) => (
-            <div
-              key={feat.title}
-              className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-6"
-            >
-              <feat.icon className="h-8 w-8 text-accent-ink" />
-              <h3 className="mt-4 text-lg font-bold text-ink">{feat.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-ink-muted">{feat.desc}</p>
-            </div>
-          ))}
+        {/* Restrained Capabilities Strip (Zero marketing fluff cards) */}
+        <section className="mt-14 border-t border-line pt-8 sm:mt-20 sm:pt-10">
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                icon: Clock,
+                title: 'Synchronized Timers',
+                desc: 'Pause, resume, adjust seconds, or disable clocks with server-authoritative timestamps.',
+              },
+              {
+                icon: Layers,
+                title: 'Four Session Modes',
+                desc: 'Classic, Team, Practice, and Host-Controlled pacing with 6 supported question formats.',
+              },
+              {
+                icon: Radio,
+                title: 'Live Telemetry',
+                desc: 'Instant submission tracking, per-option answer splits, and live participant presence.',
+              },
+              {
+                icon: ShieldCheck,
+                title: 'Server-Verified Scoring',
+                desc: 'Answer keys never reach player devices until reveal. Duplicate and late entries are blocked.',
+              },
+            ].map((item) => (
+              <div key={item.title} className="space-y-1.5">
+                <div className="flex items-center gap-2 text-sm font-bold text-ink">
+                  <item.icon className="h-4 w-4 shrink-0 text-accent-ink" />
+                  <span>{item.title}</span>
+                </div>
+                <p className="text-xs leading-relaxed text-ink-muted sm:text-sm">{item.desc}</p>
+              </div>
+            ))}
+          </div>
         </section>
       </main>
+
+      <footer className="pb-safe border-t border-line px-4 py-5 text-center text-xs text-ink-subtle sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
+          <span className="font-semibold text-ink-muted">
+            {APP_NAME} — {APP_SUBTITLE}
+          </span>
+          <span>Adaptive Web Client • Desktop, Tablet &amp; Mobile</span>
+        </div>
+      </footer>
     </div>
   );
 }

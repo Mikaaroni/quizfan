@@ -2,6 +2,11 @@ import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { getSupabase } from './lib/supabase.js';
 
+const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@quizfan.app';
+const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'Admin@QuizFan2026!';
+const HOST_EMAIL = process.env.SEED_HOST_EMAIL || 'host@quizfan.app';
+const HOST_PASSWORD = process.env.SEED_HOST_PASSWORD || 'Host@QuizFan2026!';
+
 async function upsertUser(
   email: string,
   passwordHash: string,
@@ -26,6 +31,8 @@ async function upsertUser(
       display_name: displayName,
       role,
       is_active: true,
+      token_version: 1,
+      failed_login_attempts: 0,
     })
     .select('id, email')
     .single();
@@ -36,11 +43,18 @@ async function upsertUser(
 
 async function main() {
   const supabase = getSupabase();
-  const adminPassword = await bcrypt.hash('admin123', 10);
-  const hostPassword = await bcrypt.hash('host123', 10);
 
-  await upsertUser('admin@quizpulse.dev', adminPassword, 'Platform Admin', 'ADMIN');
-  const host = await upsertUser('host@quizpulse.dev', hostPassword, 'Demo Host', 'HOST');
+  // Remove legacy weak-password quizpulse.dev demo accounts if present
+  await supabase
+    .from('users')
+    .delete()
+    .in('email', ['admin@quizpulse.dev', 'host@quizpulse.dev']);
+
+  const adminPassword = await bcrypt.hash(ADMIN_PASSWORD, 12);
+  const hostPassword = await bcrypt.hash(HOST_PASSWORD, 12);
+
+  await upsertUser(ADMIN_EMAIL, adminPassword, 'Irfan (Admin)', 'ADMIN');
+  const host = await upsertUser(HOST_EMAIL, hostPassword, 'Quiz Host', 'HOST');
 
   const { data: existingQuiz } = await supabase
     .from('quizzes')
@@ -55,7 +69,7 @@ async function main() {
       .insert({
         owner_id: host.id,
         title: 'Science & Tech Showcase',
-        description: 'A multi-format interactive quiz showcasing interactive question types.',
+        description: 'A multi-format interactive quiz showcasing question formats in QUIZFAN.',
         category: 'Science & Tech',
         is_published: true,
       })
@@ -68,17 +82,17 @@ async function main() {
       {
         order_index: 0,
         type: 'MCQ_SINGLE',
-        title: 'Which database & realtime platform powers QuizFun on Vercel?',
+        title: 'Which database & realtime platform powers QUIZFAN on Vercel?',
         media_type: 'NONE',
         time_limit_sec: 20,
         points: 1000,
         explanation: 'Supabase provides PostgreSQL, Storage, and Realtime Broadcast/Presence.',
         accepted_answers: [],
         options: [
-          { order_index: 0, text: 'Supabase', color: '#1368CE', is_correct: true },
-          { order_index: 1, text: 'FTP', color: '#E21B3C', is_correct: false },
-          { order_index: 2, text: 'SMTP', color: '#D89E00', is_correct: false },
-          { order_index: 3, text: 'SNMP', color: '#26890C', is_correct: false },
+          { order_index: 0, text: 'Supabase', color: '#1D4ED8', is_correct: true },
+          { order_index: 1, text: 'FTP', color: '#DC2626', is_correct: false },
+          { order_index: 2, text: 'SMTP', color: '#B45309', is_correct: false },
+          { order_index: 3, text: 'SNMP', color: '#047857', is_correct: false },
         ],
       },
       {
@@ -91,10 +105,10 @@ async function main() {
         explanation: 'TypeScript compiles to JS, and WebAssembly runs alongside JS in modern browsers.',
         accepted_answers: [],
         options: [
-          { order_index: 0, text: 'TypeScript', color: '#E21B3C', is_correct: true },
-          { order_index: 1, text: 'WebAssembly', color: '#1368CE', is_correct: true },
-          { order_index: 2, text: 'COBOL', color: '#D89E00', is_correct: false },
-          { order_index: 3, text: 'Assembly x86', color: '#26890C', is_correct: false },
+          { order_index: 0, text: 'TypeScript', color: '#DC2626', is_correct: true },
+          { order_index: 1, text: 'WebAssembly', color: '#1D4ED8', is_correct: true },
+          { order_index: 2, text: 'COBOL', color: '#B45309', is_correct: false },
+          { order_index: 3, text: 'Assembly x86', color: '#047857', is_correct: false },
         ],
       },
       {
@@ -107,8 +121,8 @@ async function main() {
         explanation: 'The server is the single source of truth so clients cannot spoof scores or timers.',
         accepted_answers: [],
         options: [
-          { order_index: 0, text: 'True', color: '#1368CE', is_correct: true },
-          { order_index: 1, text: 'False', color: '#E21B3C', is_correct: false },
+          { order_index: 0, text: 'True', color: '#1D4ED8', is_correct: true },
+          { order_index: 1, text: 'False', color: '#DC2626', is_correct: false },
         ],
       },
       {
@@ -142,7 +156,7 @@ async function main() {
     }
   }
 
-  console.log('Supabase seed complete: admin@quizpulse.dev / admin123, host@quizpulse.dev / host123');
+  console.log(`QUIZFAN Supabase seed complete: ${ADMIN_EMAIL}, ${HOST_EMAIL}`);
 }
 
 main().catch((err) => {

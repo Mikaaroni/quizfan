@@ -3,99 +3,99 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* Light Mode Palette — Soft off-white main, pure white cards, dark charcoal ink */
-  --bg-page: #f5f7fb;
+  /* Precision Broadcast Studio — Light Mode (Architectural Paper + Signal Cobalt) */
+  --bg-page: #f8f9fa;
   --bg-surface: #ffffff;
-  --bg-surface-alt: #eef2f7;
-  --bg-surface-hover: #e2e8f0;
-  --bg-header: rgba(255, 255, 255, 0.88);
-  --bg-overlay: rgba(15, 23, 42, 0.48);
+  --bg-surface-alt: #f1f3f5;
+  --bg-surface-hover: #e5e7eb;
+  --bg-header: rgba(255, 255, 255, 0.92);
+  --bg-overlay: rgba(15, 23, 42, 0.52);
 
-  --text-ink: #0f172a;
-  --text-ink-muted: #475569;
-  --text-ink-subtle: #64748b;
+  --text-ink: #111827;
+  --text-ink-muted: #4b5563;
+  --text-ink-subtle: #6b7280;
 
-  --border-line: #e2e8f0;
-  --border-line-strong: #cbd5e1;
+  --border-line: #e5e7eb;
+  --border-line-strong: #d1d5db;
 
-  --accent-main: #6d28d9;
-  --accent-hover: #5b21b6;
-  --accent-soft: rgba(109, 40, 217, 0.1);
-  --accent-ink: #5b21b6;
-  --accent-border: rgba(109, 40, 217, 0.28);
+  --accent-main: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: rgba(29, 78, 216, 0.08);
+  --accent-ink: #1d4ed8;
+  --accent-border: rgba(29, 78, 216, 0.28);
 
   /* Semantic Status Tokens */
   --status-success-bg: #ecfdf5;
   --status-success-border: #a7f3d0;
   --status-success-ink: #047857;
-  --status-success-solid: #10b981;
-  --status-success-solid-hover: #059669;
+  --status-success-solid: #059669;
+  --status-success-solid-hover: #047857;
 
-  --status-danger-bg: #fff1f2;
-  --status-danger-border: #fecdd3;
-  --status-danger-ink: #be123c;
-  --status-danger-solid: #e11d48;
-  --status-danger-solid-hover: #be123c;
+  --status-danger-bg: #fef2f2;
+  --status-danger-border: #fecaca;
+  --status-danger-ink: #b91c1c;
+  --status-danger-solid: #dc2626;
+  --status-danger-solid-hover: #b91c1c;
 
   --status-warning-bg: #fffbeb;
   --status-warning-border: #fde68a;
   --status-warning-ink: #b45309;
-  --status-warning-solid: #f59e0b;
-  --status-warning-solid-hover: #d97706;
+  --status-warning-solid: #d97706;
+  --status-warning-solid-hover: #b45309;
 
-  --countdown-bg: #ede9fe;
-  --countdown-ink: #4c1d95;
-  --countdown-sub: #6d28d9;
+  --countdown-bg: #111827;
+  --countdown-ink: #ffffff;
+  --countdown-sub: #93c5fd;
 
-  --shadow-card: 0 4px 20px -4px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.05), 0 4px 12px -2px rgba(17, 24, 39, 0.04);
 }
 
 .dark {
-  /* Dark Mode Palette — Deep navy/charcoal main, elevated slate cards, soft white ink */
-  --bg-page: #0b1120;
-  --bg-surface: #131c31;
-  --bg-surface-alt: #0f172a;
-  --bg-surface-hover: #1e293b;
-  --bg-header: rgba(11, 17, 32, 0.88);
-  --bg-overlay: rgba(2, 6, 23, 0.75);
+  /* Precision Broadcast Studio — Dark Mode (True Obsidian + Signal Cobalt) */
+  --bg-page: #09090b;
+  --bg-surface: #121215;
+  --bg-surface-alt: #18181b;
+  --bg-surface-hover: #27272a;
+  --bg-header: rgba(9, 9, 11, 0.92);
+  --bg-overlay: rgba(0, 0, 0, 0.76);
 
-  --text-ink: #f1f5f9;
-  --text-ink-muted: #94a3b8;
-  --text-ink-subtle: #64748b;
+  --text-ink: #f4f4f5;
+  --text-ink-muted: #a1a1aa;
+  --text-ink-subtle: #71717a;
 
-  --border-line: #1e293b;
-  --border-line-strong: #334155;
+  --border-line: #27272a;
+  --border-line-strong: #3f3f46;
 
-  --accent-main: #7c3aed;
-  --accent-hover: #8b5cf6;
-  --accent-soft: rgba(139, 92, 246, 0.16);
-  --accent-ink: #c4b5fd;
-  --accent-border: rgba(139, 92, 246, 0.38);
+  --accent-main: #2563eb;
+  --accent-hover: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --accent-ink: #60a5fa;
+  --accent-border: rgba(59, 130, 246, 0.36);
 
   /* Semantic Status Tokens */
-  --status-success-bg: rgba(16, 185, 129, 0.14);
-  --status-success-border: rgba(16, 185, 129, 0.38);
-  --status-success-ink: #6ee7b7;
-  --status-success-solid: #10b981;
-  --status-success-solid-hover: #34d399;
+  --status-success-bg: rgba(16, 185, 129, 0.12);
+  --status-success-border: rgba(16, 185, 129, 0.34);
+  --status-success-ink: #34d399;
+  --status-success-solid: #059669;
+  --status-success-solid-hover: #10b981;
 
-  --status-danger-bg: rgba(244, 63, 94, 0.14);
-  --status-danger-border: rgba(244, 63, 94, 0.38);
-  --status-danger-ink: #fda4af;
-  --status-danger-solid: #e11d48;
-  --status-danger-solid-hover: #f43f5e;
+  --status-danger-bg: rgba(239, 68, 68, 0.12);
+  --status-danger-border: rgba(239, 68, 68, 0.34);
+  --status-danger-ink: #f87171;
+  --status-danger-solid: #dc2626;
+  --status-danger-solid-hover: #ef4444;
 
-  --status-warning-bg: rgba(245, 158, 11, 0.14);
-  --status-warning-border: rgba(245, 158, 11, 0.38);
-  --status-warning-ink: #fcd34d;
-  --status-warning-solid: #f59e0b;
-  --status-warning-solid-hover: #fbbf24;
+  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --status-warning-border: rgba(245, 158, 11, 0.34);
+  --status-warning-ink: #fbbf24;
+  --status-warning-solid: #d97706;
+  --status-warning-solid-hover: #f59e0b;
 
-  --countdown-bg: #2e1065;
-  --countdown-ink: #f5f3ff;
-  --countdown-sub: #c4b5fd;
+  --countdown-bg: #09090b;
+  --countdown-ink: #f4f4f5;
+  --countdown-sub: #60a5fa;
 
-  --shadow-card: 0 10px 30px -6px rgba(2, 6, 23, 0.55);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.5);
 }
 
 @theme inline {
@@ -155,7 +155,7 @@
     background-color: var(--bg-page);
     color: var(--text-ink);
     overflow-x: clip;
-    transition: background-color 180ms ease, color 180ms ease;
+    transition: background-color 150ms ease, color 150ms ease;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -167,7 +167,7 @@
     touch-action: manipulation;
   }
 
-  /* Prevent iOS Safari auto-zoom when focusing inputs/selects/textareas */
+  /* Prevent iOS Safari auto-zoom on form controls */
   @media (max-width: 767px) {
     input:not([type='checkbox']):not([type='radio']),
     select,
@@ -177,7 +177,12 @@
   }
 
   .font-mono-pin {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -199,5 +204,13 @@
 }
 
 .theme-transition {
-  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
