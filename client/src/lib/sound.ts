@@ -53,6 +53,27 @@ class SoundEngine {
     setTimeout(() => this.playTone(185, 0.28, 'sawtooth', 0.07), 150);
   }
 
+  public playJoin(enabled: boolean) {
+    if (!enabled) return;
+    this.playTone(440, 0.09, 'triangle', 0.08);
+    setTimeout(() => this.playTone(587.33, 0.1, 'triangle', 0.08), 70);
+    setTimeout(() => this.playTone(880, 0.16, 'triangle', 0.09), 140);
+  }
+
+  public playReaction(enabled: boolean) {
+    if (!enabled) return;
+    this.playTone(740, 0.07, 'sine', 0.05);
+    setTimeout(() => this.playTone(987.77, 0.1, 'sine', 0.05), 55);
+  }
+
+  public playStart(enabled: boolean) {
+    if (!enabled) return;
+    this.playTone(523.25, 0.1, 'triangle', 0.09);
+    setTimeout(() => this.playTone(659.25, 0.1, 'triangle', 0.09), 90);
+    setTimeout(() => this.playTone(783.99, 0.1, 'triangle', 0.09), 180);
+    setTimeout(() => this.playTone(1046.5, 0.28, 'triangle', 0.11), 270);
+  }
+
   public setLobbyMusic(enabled: boolean) {
     if (!enabled) {
       if (this.musicInterval) {
