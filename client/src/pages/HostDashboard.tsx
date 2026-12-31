@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { QUIZ_CATEGORIES } from '@quiz-platform/shared';
 import { Navbar } from '../components/Navbar';
+import { ThemeSelect } from '../components/ThemeSelect';
 import { apiFetch } from '../lib/api';
 import { SpotlightCard } from '../components/reactbits/SpotlightCard';
 import { CountUp } from '../components/reactbits/CountUp';
@@ -459,17 +460,12 @@ export function HostDashboard() {
                 <label className="mb-1.5 block text-xs font-semibold text-ink-muted uppercase">
                   Category
                 </label>
-                <select
+                <ThemeSelect
+                  ariaLabel="Quiz category"
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-lg border border-line-strong bg-surface-alt px-3.5 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
-                >
-                  {QUIZ_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCategory}
+                  options={QUIZ_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                />
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-ink-muted uppercase">

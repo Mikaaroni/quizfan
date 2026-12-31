@@ -14,22 +14,22 @@ export interface AvatarPreset {
 }
 
 export const AVATAR_PRESETS: readonly AvatarPreset[] = [
-  { id: 'shield', label: 'Shield', bg: '#DBEAFE', fg: '#1D4ED8' },
-  { id: 'bolt', label: 'Bolt', bg: '#FEF3C7', fg: '#B45309' },
-  { id: 'compass', label: 'Compass', bg: '#CCFBF1', fg: '#0F766E' },
-  { id: 'crown', label: 'Crown', bg: '#FEF9C3', fg: '#A16207' },
-  { id: 'flame', label: 'Flame', bg: '#FEE2E2', fg: '#B91C1C' },
-  { id: 'gem', label: 'Gem', bg: '#E0F2FE', fg: '#0369A1' },
-  { id: 'rocket', label: 'Rocket', bg: '#FFEDD5', fg: '#C2410C' },
-  { id: 'target', label: 'Target', bg: '#FCE7F3', fg: '#BE185D' },
-  { id: 'cpu', label: 'Processor', bg: '#E2E8F0', fg: '#334155' },
-  { id: 'atom', label: 'Atom', bg: '#CFFAFE', fg: '#0E7490' },
-  { id: 'feather', label: 'Feather', bg: '#DCFCE7', fg: '#15803D' },
-  { id: 'anchor', label: 'Anchor', bg: '#E0E7FF', fg: '#3730A3' },
-  { id: 'hexagon', label: 'Hexagon', bg: '#F3F4F6', fg: '#1F2937' },
-  { id: 'star', label: 'Star', bg: '#FEF3C7', fg: '#92400E' },
-  { id: 'orbit', label: 'Orbit', bg: '#D1FAE5', fg: '#047857' },
-  { id: 'trophy', label: 'Trophy', bg: '#FEE2E2', fg: '#991B1B' },
+  { id: 'shield', label: 'Blaze Fox', bg: '#FFEDD5', fg: '#EA580C' },
+  { id: 'bolt', label: 'Turbo Bolt', bg: '#FEF3C7', fg: '#D97706' },
+  { id: 'compass', label: 'Astro Bot', bg: '#DBEAFE', fg: '#2563EB' },
+  { id: 'crown', label: 'Quiz King', bg: '#FEF9C3', fg: '#CA8A04' },
+  { id: 'flame', label: 'Hot Streak', bg: '#FEE2E2', fg: '#DC2626' },
+  { id: 'gem', label: 'Prism Gem', bg: '#CFFAFE', fg: '#0891B2' },
+  { id: 'rocket', label: 'Turbo Rocket', bg: '#FFEDD5', fg: '#FF4D2D' },
+  { id: 'target', label: 'Bullseye', bg: '#FCE7F3', fg: '#DB2777' },
+  { id: 'cpu', label: 'Pixel Cat', bg: '#F3E8FF', fg: '#7E22CE' },
+  { id: 'atom', label: 'Cosmic Orb', bg: '#CCFBF1', fg: '#0D9488' },
+  { id: 'feather', label: 'Night Owl', bg: '#E0E7FF', fg: '#4338CA' },
+  { id: 'anchor', label: 'Octo Pop', bg: '#FFE4E6', fg: '#E11D48' },
+  { id: 'hexagon', label: 'Mini Dino', bg: '#DCFCE7', fg: '#16A34A' },
+  { id: 'star', label: 'Super Star', bg: '#FEF3C7', fg: '#EA580C' },
+  { id: 'orbit', label: 'Ring Planet', bg: '#E0F2FE', fg: '#0284C7' },
+  { id: 'trophy', label: 'Gold Cup', bg: '#FEF9C3', fg: '#B45309' },
 ] as const;
 
 export const AVATAR_OPTIONS = AVATAR_PRESETS.map((p) => p.id) as readonly string[];

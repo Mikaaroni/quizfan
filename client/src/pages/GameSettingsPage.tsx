@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Layers, Play, Shield, Sliders, Users } from 'lucide-react';
 import { TIMER_PRESETS, type GameMode, type GameSettingsDTO } from '@quiz-platform/shared';
 import { Navbar } from '../components/Navbar';
+import { ThemeSelect } from '../components/ThemeSelect';
 import { apiFetch } from '../lib/api';
 import { SpotlightCard } from '../components/reactbits/SpotlightCard';
 
@@ -185,20 +186,17 @@ export function GameSettingsPage() {
               <label className="mb-1.5 block text-xs font-semibold text-ink-muted">
                 Default Question Timer
               </label>
-              <select
-                value={settings.defaultDurationSec}
-                onChange={(e) =>
-                  setSettings({ ...settings, defaultDurationSec: Number(e.target.value) })
+              <ThemeSelect
+                ariaLabel="Default question timer"
+                value={String(settings.defaultDurationSec)}
+                onChange={(val) =>
+                  setSettings({ ...settings, defaultDurationSec: Number(val) })
                 }
-                className="w-full rounded-lg border border-line-strong bg-surface-alt px-3 py-2.5 text-sm font-semibold text-ink focus:border-accent focus:outline-none"
-              >
-                <option value={0}>Timer Disabled</option>
-                {TIMER_PRESETS.map((s) => (
-                  <option key={s} value={s}>
-                    {s} seconds
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '0', label: 'Timer Disabled' },
+                  ...TIMER_PRESETS.map((s) => ({ value: String(s), label: `${s} seconds` })),
+                ]}
+              />
             </div>
 
             <div>

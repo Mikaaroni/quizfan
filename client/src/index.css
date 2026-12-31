@@ -3,6 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   /* Tactile Arcade Game-Show — Light Mode (Warm Cream Paper + Electric Tangerine) */
   --bg-page: #fffbf5;
   --bg-surface: #ffffff;
@@ -58,6 +59,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Tactile Arcade Game-Show — Dark Mode (Deep Arcade Obsidian + Electric Tangerine) */
   --bg-page: #101014;
   --bg-surface: #18181f;
@@ -189,6 +191,13 @@
   select,
   textarea {
     touch-action: manipulation;
+  }
+
+  select,
+  select option,
+  select optgroup {
+    background-color: var(--bg-surface);
+    color: var(--text-ink);
   }
 
   /* Prevent iOS Safari auto-zoom on form controls */

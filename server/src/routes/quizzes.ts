@@ -14,11 +14,11 @@ export const quizzesRouter = Router();
 
 quizzesRouter.use(requireAuth);
 
-async function fetchOwnedQuiz(quizId: string, userId: string, role: string) {
+async function checkQuizOwnership(quizId: string, userId: string, role: string) {
   const supabase = getSupabase();
   const { data: quiz, error } = await supabase
     .from('quizzes')
-    .select('*')
+    .select('id, owner_id')
     .eq('id', quizId)
     .maybeSingle();
 
@@ -82,32 +82,34 @@ quizzesRouter.get('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
   res.json({ quizzes });
 }));
 
-// Get single quiz with full questions & options
+// Get single quiz with full questions & options (parallel fetch)
 quizzesRouter.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz, status } = await fetchOwnedQuiz(
-    String(req.params.id),
-    req.user!.userId,
-    req.user!.role
-  );
-  if (status === 404) {
+  const quizId = String(req.params.id);
+  const supabase = getSupabase();
+
+  const [quizRes, questionsRes] = await Promise.all([
+    supabase.from('quizzes').select('*').eq('id', quizId).maybeSingle(),
+    supabase
+      .from('questions')
+      .select('*, answer_options(*)')
+      .eq('quiz_id', quizId)
+      .order('order_index', { ascending: true }),
+  ]);
+
+  if (quizRes.error) throw new Error(quizRes.error.message);
+  if (!quizRes.data) {
     res.status(404).json({ error: 'Quiz not found' });
     return;
   }
-  if (status === 403 || !quiz) {
+
+  const quiz = quizRes.data;
+  if (quiz.owner_id !== req.user!.userId && req.user!.role !== 'ADMIN') {
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
 
-  const supabase = getSupabase();
-  const { data: questionRows, error } = await supabase
-    .from('questions')
-    .select('*, answer_options(*)')
-    .eq('quiz_id', quiz.id)
-    .order('order_index', { ascending: true });
-
-  if (error) throw new Error(error.message);
-
-  const questions = (questionRows ?? []).map((row) => mapQuestionToDTO(row as DbQuestionRow));
+  if (questionsRes.error) throw new Error(questionsRes.error.message);
+  const questions = (questionsRes.data ?? []).map((row) => mapQuestionToDTO(row as DbQuestionRow));
 
   res.json({
     quiz: {
@@ -166,7 +168,7 @@ quizzesRouter.post('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
 
 // Update quiz metadata
 quizzesRouter.patch('/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz: existing, status } = await fetchOwnedQuiz(
+  const { quiz: existing, status } = await checkQuizOwnership(
     String(req.params.id),
     req.user!.userId,
     req.user!.role
@@ -220,7 +222,7 @@ quizzesRouter.patch('/:id', asyncHandler(async (req: AuthenticatedRequest, res) 
 
 // Delete quiz (cascades to questions, options, sessions, participants, answers)
 quizzesRouter.delete('/:id', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz: existing, status } = await fetchOwnedQuiz(
+  const { quiz: existing, status } = await checkQuizOwnership(
     String(req.params.id),
     req.user!.userId,
     req.user!.role
@@ -241,22 +243,8 @@ quizzesRouter.delete('/:id', asyncHandler(async (req: AuthenticatedRequest, res)
   res.json({ deleted: true });
 }));
 
-// Add question to quiz
+// Add question to quiz (minimized round-trips via parallel queries)
 quizzesRouter.post('/:id/questions', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz, status } = await fetchOwnedQuiz(
-    String(req.params.id),
-    req.user!.userId,
-    req.user!.role
-  );
-  if (status === 404) {
-    res.status(404).json({ error: 'Quiz not found' });
-    return;
-  }
-  if (status === 403 || !quiz) {
-    res.status(403).json({ error: 'Forbidden' });
-    return;
-  }
-
   const parsed = questionInputSchema.safeParse(req.body);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0]?.message;
@@ -267,19 +255,41 @@ quizzesRouter.post('/:id/questions', asyncHandler(async (req: AuthenticatedReque
     return;
   }
 
+  const quizId = String(req.params.id);
   const supabase = getSupabase();
-  const { count } = await supabase
-    .from('questions')
-    .select('id', { count: 'exact', head: true })
-    .eq('quiz_id', quiz.id);
 
+  const [quizRes, lastQRes] = await Promise.all([
+    supabase.from('quizzes').select('id, owner_id').eq('id', quizId).maybeSingle(),
+    supabase
+      .from('questions')
+      .select('order_index')
+      .eq('quiz_id', quizId)
+      .order('order_index', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  if (quizRes.error) throw new Error(quizRes.error.message);
+  if (!quizRes.data) {
+    res.status(404).json({ error: 'Quiz not found' });
+    return;
+  }
+  if (quizRes.data.owner_id !== req.user!.userId && req.user!.role !== 'ADMIN') {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  const nextOrderIndex =
+    lastQRes.data && typeof lastQRes.data.order_index === 'number'
+      ? lastQRes.data.order_index + 1
+      : 0;
   const { options, acceptedAnswers, ...rest } = parsed.data;
 
   const { data: createdQ, error: qErr } = await supabase
     .from('questions')
     .insert({
-      quiz_id: quiz.id,
-      order_index: count ?? 0,
+      quiz_id: quizId,
+      order_index: nextOrderIndex,
       type: rest.type,
       title: rest.title,
       media_url: rest.mediaUrl ?? null,
@@ -294,68 +304,36 @@ quizzesRouter.post('/:id/questions', asyncHandler(async (req: AuthenticatedReque
 
   if (qErr) throw new Error(qErr.message);
 
-  let insertedOptions = [];
-  if (options.length > 0) {
-    const { data: optRows, error: optErr } = await supabase
-      .from('answer_options')
-      .insert(
-        options.map((o, idx) => ({
-          question_id: createdQ.id,
-          order_index: o.orderIndex ?? idx,
-          text: o.text,
-          color: o.color,
-          is_correct: o.isCorrect,
-        }))
-      )
-      .select('*');
+  const [optRes] = await Promise.all([
+    options.length > 0
+      ? supabase
+          .from('answer_options')
+          .insert(
+            options.map((o, idx) => ({
+              question_id: createdQ.id,
+              order_index: o.orderIndex ?? idx,
+              text: o.text,
+              color: o.color,
+              is_correct: o.isCorrect,
+            }))
+          )
+          .select('*')
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from('quizzes').update({ updated_at: new Date().toISOString() }).eq('id', quizId),
+  ]);
 
-    if (optErr) throw new Error(optErr.message);
-    insertedOptions = optRows ?? [];
-  }
-
-  await supabase
-    .from('quizzes')
-    .update({ updated_at: new Date().toISOString() })
-    .eq('id', quiz.id);
+  if (optRes.error) throw new Error(optRes.error.message);
 
   res.status(201).json({
     question: mapQuestionToDTO({
       ...(createdQ as DbQuestionRow),
-      answer_options: insertedOptions,
+      answer_options: optRes.data ?? [],
     }),
   });
 }));
 
-// Update question (replaces options cleanly)
+// Update question (replaces options cleanly with minimal round-trips)
 quizzesRouter.patch('/:id/questions/:qId', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz, status } = await fetchOwnedQuiz(
-    String(req.params.id),
-    req.user!.userId,
-    req.user!.role
-  );
-  if (status === 404) {
-    res.status(404).json({ error: 'Quiz not found' });
-    return;
-  }
-  if (status === 403 || !quiz) {
-    res.status(403).json({ error: 'Forbidden' });
-    return;
-  }
-
-  const supabase = getSupabase();
-  const qId = String(req.params.qId);
-  const { data: existingQ } = await supabase
-    .from('questions')
-    .select('id')
-    .eq('id', qId)
-    .eq('quiz_id', quiz.id)
-    .maybeSingle();
-
-  if (!existingQ) {
-    res.status(404).json({ error: 'Question not found' });
-    return;
-  }
-
   const parsed = questionInputSchema.safeParse(req.body);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0]?.message;
@@ -366,67 +344,9 @@ quizzesRouter.patch('/:id/questions/:qId', asyncHandler(async (req: Authenticate
     return;
   }
 
-  const { options, acceptedAnswers, ...rest } = parsed.data;
-  const now = new Date().toISOString();
-
-  const { data: updatedQ, error: uErr } = await supabase
-    .from('questions')
-    .update({
-      type: rest.type,
-      title: rest.title,
-      media_url: rest.mediaUrl ?? null,
-      media_type: rest.mediaType ?? 'NONE',
-      time_limit_sec: rest.timeLimitSec ?? null,
-      points: rest.points ?? 1000,
-      explanation: rest.explanation ?? null,
-      accepted_answers: acceptedAnswers,
-      updated_at: now,
-    })
-    .eq('id', qId)
-    .select('*')
-    .single();
-
-  if (uErr) throw new Error(uErr.message);
-
-  // Replace options
-  const { error: delErr } = await supabase.from('answer_options').delete().eq('question_id', qId);
-  if (delErr) throw new Error(delErr.message);
-
-  let insertedOptions = [];
-  if (options.length > 0) {
-    const { data: optRows, error: optErr } = await supabase
-      .from('answer_options')
-      .insert(
-        options.map((o, idx) => ({
-          question_id: qId,
-          order_index: o.orderIndex ?? idx,
-          text: o.text,
-          color: o.color,
-          is_correct: o.isCorrect,
-        }))
-      )
-      .select('*');
-    if (optErr) throw new Error(optErr.message);
-    insertedOptions = optRows ?? [];
-  }
-
-  await supabase.from('quizzes').update({ updated_at: now }).eq('id', quiz.id);
-
-  res.json({
-    question: mapQuestionToDTO({
-      ...(updatedQ as DbQuestionRow),
-      answer_options: insertedOptions,
-    }),
-  });
-}));
-
-// Duplicate question
-quizzesRouter.post('/:id/questions/:qId/duplicate', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz, status } = await fetchOwnedQuiz(
-    String(req.params.id),
-    req.user!.userId,
-    req.user!.role
-  );
+  const quizId = String(req.params.id);
+  const qId = String(req.params.qId);
+  const { quiz, status } = await checkQuizOwnership(quizId, req.user!.userId, req.user!.role);
   if (status === 404) {
     res.status(404).json({ error: 'Quiz not found' });
     return;
@@ -437,28 +357,114 @@ quizzesRouter.post('/:id/questions/:qId/duplicate', asyncHandler(async (req: Aut
   }
 
   const supabase = getSupabase();
-  const { data: source } = await supabase
-    .from('questions')
-    .select('*, answer_options(*)')
-    .eq('id', String(req.params.qId))
-    .eq('quiz_id', quiz.id)
-    .maybeSingle();
+  const { options, acceptedAnswers, ...rest } = parsed.data;
+  const now = new Date().toISOString();
 
-  if (!source) {
+  // Update question and delete old options in parallel
+  const [uRes, delRes] = await Promise.all([
+    supabase
+      .from('questions')
+      .update({
+        type: rest.type,
+        title: rest.title,
+        media_url: rest.mediaUrl ?? null,
+        media_type: rest.mediaType ?? 'NONE',
+        time_limit_sec: rest.timeLimitSec ?? null,
+        points: rest.points ?? 1000,
+        explanation: rest.explanation ?? null,
+        accepted_answers: acceptedAnswers,
+        updated_at: now,
+      })
+      .eq('id', qId)
+      .eq('quiz_id', quizId)
+      .select('*')
+      .maybeSingle(),
+    supabase.from('answer_options').delete().eq('question_id', qId),
+  ]);
+
+  if (uRes.error) throw new Error(uRes.error.message);
+  if (!uRes.data) {
+    res.status(404).json({ error: 'Question not found' });
+    return;
+  }
+  if (delRes.error) throw new Error(delRes.error.message);
+
+  const [optRes] = await Promise.all([
+    options.length > 0
+      ? supabase
+          .from('answer_options')
+          .insert(
+            options.map((o, idx) => ({
+              question_id: qId,
+              order_index: o.orderIndex ?? idx,
+              text: o.text,
+              color: o.color,
+              is_correct: o.isCorrect,
+            }))
+          )
+          .select('*')
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from('quizzes').update({ updated_at: now }).eq('id', quizId),
+  ]);
+
+  if (optRes.error) throw new Error(optRes.error.message);
+
+  res.json({
+    question: mapQuestionToDTO({
+      ...(uRes.data as DbQuestionRow),
+      answer_options: optRes.data ?? [],
+    }),
+  });
+}));
+
+// Duplicate question (parallelized fetches & inserts)
+quizzesRouter.post('/:id/questions/:qId/duplicate', asyncHandler(async (req: AuthenticatedRequest, res) => {
+  const quizId = String(req.params.id);
+  const qId = String(req.params.qId);
+  const supabase = getSupabase();
+
+  const [quizRes, sourceRes, lastQRes] = await Promise.all([
+    supabase.from('quizzes').select('id, owner_id').eq('id', quizId).maybeSingle(),
+    supabase
+      .from('questions')
+      .select('*, answer_options(*)')
+      .eq('id', qId)
+      .eq('quiz_id', quizId)
+      .maybeSingle(),
+    supabase
+      .from('questions')
+      .select('order_index')
+      .eq('quiz_id', quizId)
+      .order('order_index', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  if (quizRes.error) throw new Error(quizRes.error.message);
+  if (!quizRes.data) {
+    res.status(404).json({ error: 'Quiz not found' });
+    return;
+  }
+  if (quizRes.data.owner_id !== req.user!.userId && req.user!.role !== 'ADMIN') {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  if (!sourceRes.data) {
     res.status(404).json({ error: 'Question not found' });
     return;
   }
 
-  const { count } = await supabase
-    .from('questions')
-    .select('id', { count: 'exact', head: true })
-    .eq('quiz_id', quiz.id);
+  const source = sourceRes.data as DbQuestionRow;
+  const nextOrderIndex =
+    lastQRes.data && typeof lastQRes.data.order_index === 'number'
+      ? lastQRes.data.order_index + 1
+      : 0;
 
   const { data: duplicatedQ, error: dupErr } = await supabase
     .from('questions')
     .insert({
-      quiz_id: quiz.id,
-      order_index: count ?? 0,
+      quiz_id: quizId,
+      order_index: nextOrderIndex,
       type: source.type,
       title: `${source.title} (Copy)`,
       media_url: source.media_url,
@@ -473,45 +479,40 @@ quizzesRouter.post('/:id/questions/:qId/duplicate', asyncHandler(async (req: Aut
 
   if (dupErr) throw new Error(dupErr.message);
 
-  const srcOptions = (source as DbQuestionRow).answer_options ?? [];
-  let insertedOptions = [];
-  if (srcOptions.length > 0) {
-    const { data: optRows, error: optErr } = await supabase
-      .from('answer_options')
-      .insert(
-        srcOptions.map((o) => ({
-          question_id: duplicatedQ.id,
-          order_index: o.order_index,
-          text: o.text,
-          color: o.color,
-          is_correct: o.is_correct,
-        }))
-      )
-      .select('*');
-    if (optErr) throw new Error(optErr.message);
-    insertedOptions = optRows ?? [];
-  }
+  const srcOptions = source.answer_options ?? [];
+  const [optRes] = await Promise.all([
+    srcOptions.length > 0
+      ? supabase
+          .from('answer_options')
+          .insert(
+            srcOptions.map((o) => ({
+              question_id: duplicatedQ.id,
+              order_index: o.order_index,
+              text: o.text,
+              color: o.color,
+              is_correct: o.is_correct,
+            }))
+          )
+          .select('*')
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from('quizzes').update({ updated_at: new Date().toISOString() }).eq('id', quizId),
+  ]);
 
-  await supabase
-    .from('quizzes')
-    .update({ updated_at: new Date().toISOString() })
-    .eq('id', quiz.id);
+  if (optRes.error) throw new Error(optRes.error.message);
 
   res.status(201).json({
     question: mapQuestionToDTO({
       ...(duplicatedQ as DbQuestionRow),
-      answer_options: insertedOptions,
+      answer_options: optRes.data ?? [],
     }),
   });
 }));
 
-// Delete question & re-normalize orderIndex
+// Delete question (fast 2-step delete; ORDER BY order_index handles gaps cleanly without N updates)
 quizzesRouter.delete('/:id/questions/:qId', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz, status } = await fetchOwnedQuiz(
-    String(req.params.id),
-    req.user!.userId,
-    req.user!.role
-  );
+  const quizId = String(req.params.id);
+  const qId = String(req.params.qId);
+  const { quiz, status } = await checkQuizOwnership(quizId, req.user!.userId, req.user!.role);
   if (status === 404) {
     res.status(404).json({ error: 'Quiz not found' });
     return;
@@ -522,45 +523,30 @@ quizzesRouter.delete('/:id/questions/:qId', asyncHandler(async (req: Authenticat
   }
 
   const supabase = getSupabase();
-  const qId = String(req.params.qId);
-  const { data: existingQ } = await supabase
-    .from('questions')
-    .select('id')
-    .eq('id', qId)
-    .eq('quiz_id', quiz.id)
-    .maybeSingle();
+  const [delRes] = await Promise.all([
+    supabase
+      .from('questions')
+      .delete()
+      .eq('id', qId)
+      .eq('quiz_id', quizId)
+      .select('id')
+      .maybeSingle(),
+    supabase.from('quizzes').update({ updated_at: new Date().toISOString() }).eq('id', quizId),
+  ]);
 
-  if (!existingQ) {
+  if (delRes.error) throw new Error(delRes.error.message);
+  if (!delRes.data) {
     res.status(404).json({ error: 'Question not found' });
     return;
   }
-
-  const { error: delErr } = await supabase.from('questions').delete().eq('id', qId);
-  if (delErr) throw new Error(delErr.message);
-
-  const { data: remaining } = await supabase
-    .from('questions')
-    .select('id')
-    .eq('quiz_id', quiz.id)
-    .order('order_index', { ascending: true });
-
-  await Promise.all([
-    ...(remaining ?? []).map((item, index) =>
-      supabase.from('questions').update({ order_index: index }).eq('id', item.id)
-    ),
-    supabase.from('quizzes').update({ updated_at: new Date().toISOString() }).eq('id', quiz.id),
-  ]);
 
   res.json({ deleted: true });
 }));
 
 // Reorder questions
 quizzesRouter.put('/:id/questions/reorder', asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { quiz, status } = await fetchOwnedQuiz(
-    String(req.params.id),
-    req.user!.userId,
-    req.user!.role
-  );
+  const quizId = String(req.params.id);
+  const { quiz, status } = await checkQuizOwnership(quizId, req.user!.userId, req.user!.role);
   if (status === 404) {
     res.status(404).json({ error: 'Quiz not found' });
     return;
@@ -583,9 +569,9 @@ quizzesRouter.put('/:id/questions/reorder', asyncHandler(async (req: Authenticat
         .from('questions')
         .update({ order_index: index })
         .eq('id', qId)
-        .eq('quiz_id', quiz.id)
+        .eq('quiz_id', quizId)
     ),
-    supabase.from('quizzes').update({ updated_at: new Date().toISOString() }).eq('id', quiz.id),
+    supabase.from('quizzes').update({ updated_at: new Date().toISOString() }).eq('id', quizId),
   ]);
 
   res.json({ reordered: true });

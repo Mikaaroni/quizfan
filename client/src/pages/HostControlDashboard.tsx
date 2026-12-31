@@ -41,6 +41,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { soundEngine } from '../lib/sound';
 import { useSyncedTimer } from '../hooks/useSyncedTimer';
 import { ThemeSelector } from '../components/ThemeSelector';
+import { ThemeSelect } from '../components/ThemeSelect';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { ArcadePodium } from '../components/ArcadePodium';
 import { DecryptedText } from '../components/reactbits/DecryptedText';
@@ -1063,22 +1064,18 @@ export function HostControlDashboard() {
                   <label className="mb-1 block text-[11px] font-bold text-ink-muted uppercase">
                     Assign Team
                   </label>
-                  <select
+                  <ThemeSelect
+                    size="sm"
+                    ariaLabel="Assign participant team"
                     value={selectedParticipant.teamId ?? ''}
-                    onChange={(e) =>
+                    onChange={(teamId) =>
                       sendHostAction('assign_team', {
                         participantId: selectedParticipant.id,
-                        teamId: e.target.value,
+                        teamId,
                       })
                     }
-                    className="w-full rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1.5 text-xs font-bold text-ink"
-                  >
-                    {state.teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={state.teams.map((t) => ({ value: t.id, label: t.name }))}
+                  />
                 </div>
               )}
 
