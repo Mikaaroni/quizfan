@@ -22,6 +22,7 @@ import {
   runHostAction,
   selectPlayerTeam,
   submitPlayerAnswer,
+  updatePlayerAvatar,
 } from '../game/SessionService.js';
 
 export const sessionsRouter = Router();
@@ -147,6 +148,25 @@ sessionsRouter.post(
       req.participant!.sessionId,
       req.participant!.participantId,
       teamId
+    );
+    res.json({ state });
+  })
+);
+
+// Participant change character avatar in lobby
+sessionsRouter.post(
+  '/player/avatar',
+  requireParticipant,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const avatar = String(req.body?.avatar || '');
+    if (!avatar) {
+      res.status(400).json({ error: 'avatar is required' });
+      return;
+    }
+    const state = await updatePlayerAvatar(
+      req.participant!.sessionId,
+      req.participant!.participantId,
+      avatar
     );
     res.json({ state });
   })

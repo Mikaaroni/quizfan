@@ -9,27 +9,28 @@ export const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 export interface AvatarPreset {
   id: string;
   label: string;
+  tagline: string;
   bg: string;
   fg: string;
 }
 
 export const AVATAR_PRESETS: readonly AvatarPreset[] = [
-  { id: 'shield', label: 'Blaze Fox', bg: '#FFEDD5', fg: '#EA580C' },
-  { id: 'bolt', label: 'Turbo Bolt', bg: '#FEF3C7', fg: '#D97706' },
-  { id: 'compass', label: 'Astro Bot', bg: '#DBEAFE', fg: '#2563EB' },
-  { id: 'crown', label: 'Quiz King', bg: '#FEF9C3', fg: '#CA8A04' },
-  { id: 'flame', label: 'Hot Streak', bg: '#FEE2E2', fg: '#DC2626' },
-  { id: 'gem', label: 'Prism Gem', bg: '#CFFAFE', fg: '#0891B2' },
-  { id: 'rocket', label: 'Turbo Rocket', bg: '#FFEDD5', fg: '#FF4D2D' },
-  { id: 'target', label: 'Bullseye', bg: '#FCE7F3', fg: '#DB2777' },
-  { id: 'cpu', label: 'Pixel Cat', bg: '#F3E8FF', fg: '#7E22CE' },
-  { id: 'atom', label: 'Cosmic Orb', bg: '#CCFBF1', fg: '#0D9488' },
-  { id: 'feather', label: 'Night Owl', bg: '#E0E7FF', fg: '#4338CA' },
-  { id: 'anchor', label: 'Octo Pop', bg: '#FFE4E6', fg: '#E11D48' },
-  { id: 'hexagon', label: 'Mini Dino', bg: '#DCFCE7', fg: '#16A34A' },
-  { id: 'star', label: 'Super Star', bg: '#FEF3C7', fg: '#EA580C' },
-  { id: 'orbit', label: 'Ring Planet', bg: '#E0F2FE', fg: '#0284C7' },
-  { id: 'trophy', label: 'Gold Cup', bg: '#FEF9C3', fg: '#B45309' },
+  { id: 'shield', label: 'Cool Shades', tagline: 'Calm under countdown pressure', bg: '#DBEAFE', fg: '#1D4ED8' },
+  { id: 'bolt', label: 'Hyper Punk', tagline: 'Fastest finger on the buzzer', bg: '#FEF3C7', fg: '#D97706' },
+  { id: 'compass', label: 'Astro Kid', tagline: 'Head in the stars, eyes on #1', bg: '#E0F2FE', fg: '#0284C7' },
+  { id: 'crown', label: 'Royal Boss', tagline: 'Expects nothing less than first', bg: '#FEF9C3', fg: '#CA8A04' },
+  { id: 'flame', label: 'Blaze Fox', tagline: 'Clever, sneaky, streak hunter', bg: '#FFEDD5', fg: '#EA580C' },
+  { id: 'gem', label: 'Chill Froggo', tagline: 'Unbothered trivia zen master', bg: '#DCFCE7', fg: '#15803D' },
+  { id: 'rocket', label: 'Turbo Cat', tagline: 'Speed-bonus collector', bg: '#FFEDD5', fg: '#FF4D2D' },
+  { id: 'target', label: 'Nerd Genius', tagline: 'Walking trivia encyclopedia', bg: '#FCE7F3', fg: '#DB2777' },
+  { id: 'cpu', label: 'Bleep Bot', tagline: '100% logic, 0% hesitation', bg: '#E0E7FF', fg: '#4338CA' },
+  { id: 'atom', label: 'Mad Scientist', tagline: 'Wild guesses that somehow work', bg: '#CCFBF1', fg: '#0D9488' },
+  { id: 'feather', label: 'Cozy Bear', tagline: 'Friendly vibes, fierce scores', bg: '#FEF3C7', fg: '#B45309' },
+  { id: 'anchor', label: 'Pirate Capn', tagline: 'Here to steal the podium', bg: '#FFE4E6', fg: '#E11D48' },
+  { id: 'hexagon', label: 'Shadow Ninja', tagline: 'Silent climber to the top 10', bg: '#E2E8F0', fg: '#334155' },
+  { id: 'star', label: 'Pop Star', tagline: 'Built for the spotlight stage', bg: '#FCE7F3', fg: '#BE185D' },
+  { id: 'orbit', label: 'Alien Buddy', tagline: 'Knowledge from another galaxy', bg: '#CCFBF1', fg: '#0F766E' },
+  { id: 'trophy', label: 'Dino Champ', tagline: 'Big roar, bigger combo streak', bg: '#DCFCE7', fg: '#16A34A' },
 ] as const;
 
 export const AVATAR_OPTIONS = AVATAR_PRESETS.map((p) => p.id) as readonly string[];

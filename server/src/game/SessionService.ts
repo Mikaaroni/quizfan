@@ -608,8 +608,24 @@ function buildPlayerStatePayload(
         }
       : null;
 
-  const showBoard = ctx.session.phase === 'LEADERBOARD' || ctx.session.phase === 'FINISHED';
+  const showBoard =
+    ctx.session.phase === 'ANSWER_REVEALED' ||
+    ctx.session.phase === 'LEADERBOARD' ||
+    ctx.session.phase === 'FINISHED';
   const teamLeaderboard = buildTeamLeaderboard(ctx.teams, ctx.participants);
+
+  const lobbyPlayers =
+    ctx.session.phase === 'LOBBY'
+      ? ctx.participants
+          .filter((p) => p.approval_status === 'APPROVED' && !p.is_blocked)
+          .sort((a, b) => a.joined_at.localeCompare(b.joined_at))
+          .map((p, idx) => ({
+            id: p.id,
+            nickname: ctx.settings.showNicknames ? p.nickname : `Player #${idx + 1}`,
+            avatar: p.avatar,
+            teamId: p.team_id,
+          }))
+      : undefined;
 
   return {
     sessionId: ctx.session.id,
@@ -632,6 +648,7 @@ function buildPlayerStatePayload(
     self,
     selfAnswered: Boolean(ans),
     selfResult,
+    lobbyPlayers,
     leaderboard:
       showBoard && ctx.settings.mode !== 'PRACTICE'
         ? buildLeaderboard(ctx.participants, ctx.currentAnswers, ctx.settings)
@@ -917,6 +934,34 @@ export async function selectPlayerTeam(
   const { error } = await supabase
     .from('participants')
     .update({ team_id: teamId })
+    .eq('id', participantId)
+    .eq('session_id', sessionId);
+  if (error) throw new Error(error.message);
+
+  await broadcastSessionEvent(sessionId, { type: 'participants_changed', version: Date.now() });
+  const fresh = await loadSessionContext(sessionId);
+  return buildPlayerStatePayload(fresh!, participantId);
+}
+
+export async function updatePlayerAvatar(
+  sessionId: string,
+  participantId: string,
+  avatar: string
+): Promise<GameStateSyncPayload> {
+  const ctx = await loadSessionContext(sessionId);
+  if (!ctx) throw createHttpError('Session not found', 404);
+  if (ctx.session.status !== 'LOBBY') {
+    throw createHttpError('Avatar changes are only available in the lobby', 400);
+  }
+  const cleanAvatar = avatar.trim();
+  if (!cleanAvatar || cleanAvatar.length > 32) {
+    throw createHttpError('Invalid avatar', 400);
+  }
+
+  const supabase = getSupabase();
+  const { error } = await supabase
+    .from('participants')
+    .update({ avatar: cleanAvatar })
     .eq('id', participantId)
     .eq('session_id', sessionId);
   if (error) throw new Error(error.message);

@@ -89,19 +89,36 @@ describe('Serverless Authoritative Game Engine (QUIZFAN)', () => {
     expect(hostInit.status).toBe(200);
     expect(hostInit.body.state.phase).toBe('LOBBY');
 
-    // Players join via PIN with vector icon badge IDs
+    // Players join via PIN with illustrated character avatar IDs
     const p1Join = await request(app)
       .post('/api/sessions/join')
       .send({ gamePin, nickname: 'Alice', avatar: 'shield' });
     expect(p1Join.status).toBe(201);
     const p1Token = p1Join.body.participantToken as string;
     expect(p1Join.body.state.hostQuestion).toBeUndefined();
+    expect(Array.isArray(p1Join.body.state.lobbyPlayers)).toBe(true);
+    expect(p1Join.body.state.lobbyPlayers).toHaveLength(1);
+    expect(p1Join.body.state.lobbyPlayers[0].nickname).toBe('Alice');
+    expect(p1Join.body.state.lobbyPlayers[0].avatar).toBe('shield');
 
     const p2Join = await request(app)
       .post('/api/sessions/join')
       .send({ gamePin, nickname: 'Bob', avatar: 'bolt' });
     expect(p2Join.status).toBe(201);
     const p2Token = p2Join.body.participantToken as string;
+    expect(p2Join.body.state.lobbyPlayers).toHaveLength(2);
+
+    // Player can live-swap character avatar in the waiting lobby
+    const avatarSwapRes = await request(app)
+      .post('/api/sessions/player/avatar')
+      .set('X-Participant-Token', p1Token)
+      .send({ avatar: 'rocket' });
+    expect(avatarSwapRes.status).toBe(200);
+    expect(avatarSwapRes.body.state.self.avatar).toBe('rocket');
+    const swappedAlice = avatarSwapRes.body.state.lobbyPlayers.find(
+      (lp: { nickname: string }) => lp.nickname === 'Alice'
+    );
+    expect(swappedAlice?.avatar).toBe('rocket');
 
     const dupNick = await request(app)
       .post('/api/sessions/join')
@@ -184,6 +201,15 @@ describe('Serverless Authoritative Game Engine (QUIZFAN)', () => {
     expect(p1Revealed.status).toBe(200);
     expect(p1Revealed.body.state.selfResult.isCorrect).toBe(true);
     expect(p1Revealed.body.state.selfResult.pointsAwarded).toBeGreaterThan(0);
+    // Live Top 10 ranking is immediately visible after Question 1 reveal
+    expect(Array.isArray(p1Revealed.body.state.leaderboard)).toBe(true);
+    expect(p1Revealed.body.state.leaderboard).toHaveLength(2);
+    expect(p1Revealed.body.state.leaderboard[0].nickname).toBe('Alice');
+    expect(p1Revealed.body.state.leaderboard[0].rank).toBe(1);
+    expect(p1Revealed.body.state.leaderboard[0].delta).toBeGreaterThan(0);
+    expect(p1Revealed.body.state.leaderboard[0].avatar).toBe('rocket');
+    expect(p1Revealed.body.state.leaderboard[1].nickname).toBe('Bob');
+    expect(p1Revealed.body.state.leaderboard[1].rank).toBe(2);
 
     const nextToBoard = await request(app)
       .post(`/api/sessions/${sessionId}/host/next_question`)

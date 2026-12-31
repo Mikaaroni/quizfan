@@ -7,7 +7,8 @@ export type RealtimeEventType =
   | 'timer_sync'
   | 'audio_state'
   | 'player_kicked'
-  | 'player_approval';
+  | 'player_approval'
+  | 'lobby_reaction';
 
 export interface RealtimeStateChangedPayload {
   type: 'state_changed';
@@ -47,6 +48,16 @@ export interface RealtimePlayerApprovalPayload {
   approved: boolean;
 }
 
+export type LobbyReactionKind = 'hype' | 'fire' | 'crown' | 'clap';
+
+export interface RealtimeLobbyReactionPayload {
+  type: 'lobby_reaction';
+  id: string;
+  participantId: string;
+  nickname: string;
+  reaction: LobbyReactionKind;
+}
+
 export type RealtimeSessionEvent =
   | RealtimeStateChangedPayload
   | RealtimeParticipantsChangedPayload
@@ -54,7 +65,8 @@ export type RealtimeSessionEvent =
   | RealtimeTimerSyncPayload
   | RealtimeAudioStatePayload
   | RealtimePlayerKickedPayload
-  | RealtimePlayerApprovalPayload;
+  | RealtimePlayerApprovalPayload
+  | RealtimeLobbyReactionPayload;
 
 export const REALTIME_CHANNEL_PREFIX = 'session:';
 export const REALTIME_EVENT_NAME = 'session_event';

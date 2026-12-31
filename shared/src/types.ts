@@ -163,6 +163,13 @@ export interface TimerStateDTO {
   serverNow: number;
 }
 
+export interface LobbyPlayerDTO {
+  id: string;
+  nickname: string;
+  avatar: string;
+  teamId: string | null;
+}
+
 export interface GameStateSyncPayload {
   sessionId: string;
   gamePin: string;
@@ -191,6 +198,7 @@ export interface GameStateSyncPayload {
     acceptedAnswers: string[];
   } | null;
   answerStats?: AnswerStatsDTO | null;
+  lobbyPlayers?: LobbyPlayerDTO[];
   leaderboard?: LeaderboardEntryDTO[];
   teamLeaderboard?: TeamDTO[];
 }
