@@ -1,12 +1,23 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { UserRole } from '@quiz-platform/shared';
-import { verifyAuthToken, type AuthTokenPayload } from '../lib/auth.js';
+import {
+  verifyAuthToken,
+  verifyParticipantToken,
+  type AuthTokenPayload,
+  type ParticipantTokenPayload,
+} from '../lib/auth.js';
+import { getSupabase } from '../lib/supabase.js';
 
 export interface AuthenticatedRequest extends Request {
   user?: AuthTokenPayload;
+  participant?: ParticipantTokenPayload;
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Authentication required' });
@@ -14,11 +25,37 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   }
 
   const token = header.slice('Bearer '.length).trim();
+  let decoded: AuthTokenPayload;
   try {
-    req.user = verifyAuthToken(token);
-    next();
+    decoded = verifyAuthToken(token);
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
+    return;
+  }
+
+  // Always check live user status & role so disabled/demoted accounts are revoked immediately
+  try {
+    const supabase = getSupabase();
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('id, email, display_name, role, is_active')
+      .eq('id', decoded.userId)
+      .maybeSingle();
+
+    if (error || !user || !user.is_active) {
+      res.status(401).json({ error: 'Account is disabled or no longer exists' });
+      return;
+    }
+
+    req.user = {
+      userId: user.id,
+      email: user.email,
+      role: user.role as UserRole,
+      displayName: user.display_name,
+    };
+    next();
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -34,4 +71,24 @@ export function requireRole(...roles: UserRole[]) {
     }
     next();
   };
+}
+
+export function requireParticipant(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) {
+  const rawHeader = req.headers['x-participant-token'];
+  const token = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  if (!token) {
+    res.status(401).json({ error: 'Participant token required' });
+    return;
+  }
+
+  try {
+    req.participant = verifyParticipantToken(token.trim());
+    next();
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired participant token' });
+  }
 }

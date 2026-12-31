@@ -21,6 +21,7 @@ import {
   Check,
   Copy,
   Eye,
+  Globe,
   GripVertical,
   Image as ImageIcon,
   Play,
@@ -46,6 +47,7 @@ interface QuizDetail {
   title: string;
   description: string;
   category: string;
+  isPublished: boolean;
   questions: QuestionDTO[];
 }
 
@@ -135,18 +137,31 @@ export function QuizEditorPage() {
   const [quiz, setQuiz] = useState<QuizDetail | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<QuestionDTO | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [previewIdx, setPreviewIdx] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const updateDraft = (next: QuestionDTO) => {
+    setDraft(next);
+    setIsDirty(true);
+    setErrorMsg(null);
+  };
 
   const loadQuiz = async () => {
-    const res = await apiFetch<{ quiz: QuizDetail }>(`/api/quizzes/${quizId}`);
-    setQuiz(res.quiz);
-    if (res.quiz.questions.length > 0 && !selectedId) {
-      setSelectedId(res.quiz.questions[0].id);
-      setDraft(structuredClone(res.quiz.questions[0]));
+    try {
+      const res = await apiFetch<{ quiz: QuizDetail }>(`/api/quizzes/${quizId}`);
+      setQuiz(res.quiz);
+      if (res.quiz.questions.length > 0 && !selectedId) {
+        setSelectedId(res.quiz.questions[0].id);
+        setDraft(structuredClone(res.quiz.questions[0]));
+        setIsDirty(false);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load quiz');
     }
   };
 
@@ -154,27 +169,44 @@ export function QuizEditorPage() {
     loadQuiz();
   }, [quizId]);
 
-  const selectQuestion = (q: QuestionDTO) => {
+  const selectQuestion = (q: QuestionDTO, force = false) => {
+    if (!force && isDirty && q.id !== selectedId) {
+      if (!window.confirm('You have unsaved changes to this question. Discard them?')) {
+        return;
+      }
+    }
     setSelectedId(q.id);
     setDraft(structuredClone(q));
+    setIsDirty(false);
+    setErrorMsg(null);
   };
 
-  const handleSaveQuizMeta = async () => {
+  const handleSaveQuizMeta = async (patch?: Partial<QuizDetail>) => {
     if (!quiz) return;
-    await apiFetch(`/api/quizzes/${quiz.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        title: quiz.title,
-        description: quiz.description,
-        category: quiz.category,
-      }),
-    });
-    setStatusMsg('Quiz details saved');
-    setTimeout(() => setStatusMsg(null), 2000);
+    const payload = {
+      title: patch?.title ?? quiz.title,
+      description: patch?.description ?? quiz.description,
+      category: patch?.category ?? quiz.category,
+      isPublished: patch?.isPublished ?? quiz.isPublished,
+    };
+    try {
+      setErrorMsg(null);
+      await apiFetch(`/api/quizzes/${quiz.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      setStatusMsg('Quiz details saved');
+      setTimeout(() => setStatusMsg(null), 2000);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save quiz details');
+    }
   };
 
   const handleAddQuestion = async (type: QuestionType = 'MCQ_SINGLE') => {
     if (!quiz) return;
+    if (isDirty && !window.confirm('Discard unsaved changes to the current question?')) {
+      return;
+    }
     const defaultOptions =
       type === 'TRUE_FALSE'
         ? [
@@ -190,26 +222,52 @@ export function QuizEditorPage() {
               { orderIndex: 3, text: 'Option 4', color: OPTION_COLORS[3], isCorrect: false },
             ];
 
-    const res = await apiFetch<{ question: QuestionDTO }>(`/api/quizzes/${quiz.id}/questions`, {
-      method: 'POST',
-      body: JSON.stringify({
-        type,
-        title: 'New Question',
-        mediaType: type === 'IMAGE' ? 'IMAGE' : type === 'VIDEO' ? 'VIDEO' : 'NONE',
-        timeLimitSec: 20,
-        points: 1000,
-        acceptedAnswers: type === 'SHORT_ANSWER' ? ['Answer'] : [],
-        options: defaultOptions,
-      }),
-    });
+    try {
+      setErrorMsg(null);
+      const res = await apiFetch<{ question: QuestionDTO }>(`/api/quizzes/${quiz.id}/questions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          type,
+          title: 'New Question',
+          mediaType: type === 'IMAGE' ? 'IMAGE' : type === 'VIDEO' ? 'VIDEO' : 'NONE',
+          timeLimitSec: 20,
+          points: 1000,
+          acceptedAnswers: type === 'SHORT_ANSWER' ? ['Answer'] : [],
+          options: defaultOptions,
+        }),
+      });
 
-    setQuiz((prev) => (prev ? { ...prev, questions: [...prev.questions, res.question] } : prev));
-    selectQuestion(res.question);
+      setQuiz((prev) => (prev ? { ...prev, questions: [...prev.questions, res.question] } : prev));
+      selectQuestion(res.question, true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to add question');
+    }
+  };
+
+  const validateDraft = (q: QuestionDTO): string | null => {
+    if (!q.title.trim()) return 'Question prompt cannot be empty.';
+    if (q.type === 'SHORT_ANSWER') {
+      if (q.acceptedAnswers.filter((a) => a.trim().length > 0).length === 0) {
+        return 'Add at least one accepted answer for Short Answer questions.';
+      }
+    } else {
+      if (q.options.length < 2) return 'Add at least 2 answer options.';
+      if (q.options.some((o) => !o.text.trim())) return 'All answer options must have text.';
+      if (!q.options.some((o) => o.isCorrect)) return 'Mark at least one option as correct.';
+    }
+    return null;
   };
 
   const handleSaveQuestion = async () => {
     if (!quiz || !draft) return;
+    const validationError = validateDraft(draft);
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+
     setSaving(true);
+    setErrorMsg(null);
     try {
       const res = await apiFetch<{ question: QuestionDTO }>(
         `/api/quizzes/${quiz.id}/questions/${draft.id}`,
@@ -217,16 +275,16 @@ export function QuizEditorPage() {
           method: 'PATCH',
           body: JSON.stringify({
             type: draft.type,
-            title: draft.title,
+            title: draft.title.trim(),
             mediaUrl: draft.mediaUrl,
             mediaType: draft.mediaType,
             timeLimitSec: draft.timeLimitSec,
             points: draft.points,
             explanation: draft.explanation,
-            acceptedAnswers: draft.acceptedAnswers,
+            acceptedAnswers: draft.acceptedAnswers.map((a) => a.trim()).filter(Boolean),
             options: draft.options.map((o, idx) => ({
               orderIndex: idx,
-              text: o.text,
+              text: o.text.trim(),
               color: o.color,
               isCorrect: o.isCorrect,
             })),
@@ -242,8 +300,11 @@ export function QuizEditorPage() {
           : prev
       );
       setDraft(structuredClone(res.question));
+      setIsDirty(false);
       setStatusMsg('Question saved');
       setTimeout(() => setStatusMsg(null), 2000);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save question');
     } finally {
       setSaving(false);
     }
@@ -251,25 +312,36 @@ export function QuizEditorPage() {
 
   const handleDuplicate = async (qId: string) => {
     if (!quiz) return;
-    const res = await apiFetch<{ question: QuestionDTO }>(
-      `/api/quizzes/${quiz.id}/questions/${qId}/duplicate`,
-      { method: 'POST' }
-    );
-    setQuiz((prev) => (prev ? { ...prev, questions: [...prev.questions, res.question] } : prev));
-    selectQuestion(res.question);
+    try {
+      setErrorMsg(null);
+      const res = await apiFetch<{ question: QuestionDTO }>(
+        `/api/quizzes/${quiz.id}/questions/${qId}/duplicate`,
+        { method: 'POST' }
+      );
+      setQuiz((prev) => (prev ? { ...prev, questions: [...prev.questions, res.question] } : prev));
+      selectQuestion(res.question, true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to duplicate question');
+    }
   };
 
   const handleDeleteQuestion = async (qId: string) => {
     if (!quiz) return;
-    await apiFetch(`/api/quizzes/${quiz.id}/questions/${qId}`, { method: 'DELETE' });
-    const remaining = quiz.questions.filter((q) => q.id !== qId);
-    setQuiz({ ...quiz, questions: remaining });
-    if (selectedId === qId) {
-      if (remaining.length > 0) selectQuestion(remaining[0]);
-      else {
-        setSelectedId(null);
-        setDraft(null);
+    try {
+      setErrorMsg(null);
+      await apiFetch(`/api/quizzes/${quiz.id}/questions/${qId}`, { method: 'DELETE' });
+      const remaining = quiz.questions.filter((q) => q.id !== qId);
+      setQuiz({ ...quiz, questions: remaining });
+      if (selectedId === qId) {
+        if (remaining.length > 0) selectQuestion(remaining[0], true);
+        else {
+          setSelectedId(null);
+          setDraft(null);
+          setIsDirty(false);
+        }
       }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete question');
     }
   };
 
@@ -286,10 +358,14 @@ export function QuizEditorPage() {
     }));
     setQuiz({ ...quiz, questions: reordered });
 
-    await apiFetch(`/api/quizzes/${quiz.id}/questions/reorder`, {
-      method: 'PUT',
-      body: JSON.stringify({ questionIds: reordered.map((q) => q.id) }),
-    });
+    try {
+      await apiFetch(`/api/quizzes/${quiz.id}/questions/reorder`, {
+        method: 'PUT',
+        body: JSON.stringify({ questionIds: reordered.map((q) => q.id) }),
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to reorder questions');
+    }
   };
 
   const handleTypeChange = (nextType: QuestionType) => {
@@ -309,10 +385,14 @@ export function QuizEditorPage() {
       ];
     }
 
-    setDraft({
+    updateDraft({
       ...draft,
       type: nextType,
       mediaType: nextType === 'IMAGE' ? 'IMAGE' : nextType === 'VIDEO' ? 'VIDEO' : draft.mediaType,
+      acceptedAnswers:
+        nextType === 'SHORT_ANSWER' && draft.acceptedAnswers.length === 0
+          ? ['Answer']
+          : draft.acceptedAnswers,
       options: nextOptions,
     });
   };
@@ -320,6 +400,7 @@ export function QuizEditorPage() {
   const handleMediaUpload = async (file: File) => {
     if (!draft) return;
     setUploading(true);
+    setErrorMsg(null);
     try {
       const formData = new FormData();
       formData.append('file', file);
@@ -327,7 +408,11 @@ export function QuizEditorPage() {
         method: 'POST',
         body: formData,
       });
-      setDraft({ ...draft, mediaUrl: res.url, mediaType: res.mediaType });
+      updateDraft({ ...draft, mediaUrl: res.url, mediaType: res.mediaType });
+      setStatusMsg('Media uploaded to Supabase Storage');
+      setTimeout(() => setStatusMsg(null), 2500);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Media upload failed');
     } finally {
       setUploading(false);
     }
@@ -337,7 +422,9 @@ export function QuizEditorPage() {
     return (
       <div className="theme-transition min-h-screen bg-page text-ink">
         <Navbar />
-        <div className="p-12 text-center text-ink-muted">Loading quiz editor...</div>
+        <div className="p-12 text-center text-ink-muted">
+          {errorMsg ? <span className="text-danger-ink">{errorMsg}</span> : 'Loading quiz editor...'}
+        </div>
       </div>
     );
   }
@@ -360,7 +447,7 @@ export function QuizEditorPage() {
               type="text"
               value={quiz.title}
               onChange={(e) => setQuiz({ ...quiz, title: e.target.value })}
-              onBlur={handleSaveQuizMeta}
+              onBlur={() => handleSaveQuizMeta()}
               className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-base font-extrabold text-ink focus:border-accent focus:bg-surface-alt focus:outline-none sm:flex-initial sm:text-lg"
             />
             <select
@@ -368,10 +455,7 @@ export function QuizEditorPage() {
               onChange={(e) => {
                 const updated = { ...quiz, category: e.target.value };
                 setQuiz(updated);
-                apiFetch(`/api/quizzes/${quiz.id}`, {
-                  method: 'PATCH',
-                  body: JSON.stringify({ category: e.target.value }),
-                });
+                handleSaveQuizMeta({ category: e.target.value });
               }}
               className="rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1 text-xs font-semibold text-ink"
             >
@@ -381,6 +465,23 @@ export function QuizEditorPage() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => {
+                const nextPub = !quiz.isPublished;
+                setQuiz({ ...quiz, isPublished: nextPub });
+                handleSaveQuizMeta({ isPublished: nextPub });
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                quiz.isPublished
+                  ? 'border-success-border bg-success-bg text-success-ink'
+                  : 'border-line-strong bg-surface-alt text-ink-muted'
+              }`}
+              title="Toggle published status"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              {quiz.isPublished ? 'Published' : 'Draft'}
+            </button>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -409,6 +510,17 @@ export function QuizEditorPage() {
           </div>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="mx-auto mt-4 max-w-7xl px-4 sm:px-6">
+          <div className="flex items-center justify-between rounded-xl border border-danger-border bg-danger-bg px-4 py-2.5 text-sm font-semibold text-danger-ink">
+            <span>{errorMsg}</span>
+            <button type="button" onClick={() => setErrorMsg(null)}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Split Layout */}
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
@@ -480,7 +592,7 @@ export function QuizEditorPage() {
 
                   <select
                     value={draft.timeLimitSec ?? 20}
-                    onChange={(e) => setDraft({ ...draft, timeLimitSec: Number(e.target.value) })}
+                    onChange={(e) => updateDraft({ ...draft, timeLimitSec: Number(e.target.value) })}
                     className="rounded-xl border border-line-strong bg-surface-alt px-3 py-2 text-xs font-bold text-ink"
                   >
                     <option value={0}>No Timer</option>
@@ -497,21 +609,26 @@ export function QuizEditorPage() {
                     max={10000}
                     step={100}
                     value={draft.points}
-                    onChange={(e) => setDraft({ ...draft, points: Number(e.target.value) })}
+                    onChange={(e) => updateDraft({ ...draft, points: Number(e.target.value) })}
                     className="w-28 rounded-xl border border-line-strong bg-surface-alt px-3 py-2 text-xs font-bold text-ink"
                     title="Points"
                   />
                   <span className="text-xs text-ink-muted">pts</span>
                 </div>
 
-                <button
-                  onClick={handleSaveQuestion}
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-50"
-                >
-                  <Save className="h-4 w-4" />
-                  {saving ? 'Saving...' : 'Save Question'}
-                </button>
+                <div className="flex items-center gap-2">
+                  {isDirty && (
+                    <span className="text-xs font-semibold text-warning-ink">Unsaved changes</span>
+                  )}
+                  <button
+                    onClick={handleSaveQuestion}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-50"
+                  >
+                    <Save className="h-4 w-4" />
+                    {saving ? 'Saving...' : 'Save Question'}
+                  </button>
+                </div>
               </div>
 
               {/* Question Title */}
@@ -522,7 +639,7 @@ export function QuizEditorPage() {
                 <textarea
                   rows={2}
                   value={draft.title}
-                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                  onChange={(e) => updateDraft({ ...draft, title: e.target.value })}
                   className="w-full rounded-2xl border border-line-strong bg-surface-alt px-4 py-3 text-base font-semibold text-ink focus:border-accent focus:outline-none"
                 />
               </div>
@@ -548,6 +665,7 @@ export function QuizEditorPage() {
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) handleMediaUpload(f);
+                        e.target.value = '';
                       }}
                     />
                   </label>
@@ -556,24 +674,26 @@ export function QuizEditorPage() {
                   <input
                     type="text"
                     value={draft.mediaUrl ?? ''}
-                    onChange={(e) =>
-                      setDraft({
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const looksVideo = /\.(mp4|webm)(\?|$)/i.test(val);
+                      updateDraft({
                         ...draft,
-                        mediaUrl: e.target.value || null,
-                        mediaType: e.target.value
-                          ? draft.mediaType === 'VIDEO'
+                        mediaUrl: val || null,
+                        mediaType: val
+                          ? looksVideo || draft.type === 'VIDEO'
                             ? 'VIDEO'
                             : 'IMAGE'
                           : 'NONE',
-                      })
-                    }
+                      });
+                    }}
                     placeholder="Paste image/video URL or upload above..."
                     className="flex-1 rounded-xl border border-line-strong bg-surface px-3 py-2 text-xs text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
                   />
                   {draft.mediaUrl && (
                     <button
                       type="button"
-                      onClick={() => setDraft({ ...draft, mediaUrl: null, mediaType: 'NONE' })}
+                      onClick={() => updateDraft({ ...draft, mediaUrl: null, mediaType: 'NONE' })}
                       className="rounded-xl border border-line-strong bg-surface px-3 text-xs text-ink-muted hover:text-ink"
                     >
                       Clear
@@ -585,6 +705,14 @@ export function QuizEditorPage() {
                     src={resolveMediaUrl(draft.mediaUrl)}
                     alt="Question media"
                     className="mt-3 max-h-48 rounded-xl object-contain"
+                  />
+                )}
+                {draft.mediaUrl && draft.mediaType === 'VIDEO' && (
+                  <video
+                    src={resolveMediaUrl(draft.mediaUrl)}
+                    controls
+                    playsInline
+                    className="mt-3 max-h-56 w-full rounded-xl bg-black object-contain"
                   />
                 )}
               </div>
@@ -599,7 +727,7 @@ export function QuizEditorPage() {
                     type="text"
                     value={draft.acceptedAnswers.join(', ')}
                     onChange={(e) =>
-                      setDraft({
+                      updateDraft({
                         ...draft,
                         acceptedAnswers: e.target.value
                           .split(',')
@@ -621,7 +749,7 @@ export function QuizEditorPage() {
                       <button
                         type="button"
                         onClick={() =>
-                          setDraft({
+                          updateDraft({
                             ...draft,
                             options: [
                               ...draft.options,
@@ -658,7 +786,7 @@ export function QuizEditorPage() {
                               }
                               return { ...o, isCorrect: i === idx };
                             });
-                            setDraft({ ...draft, options: updated });
+                            updateDraft({ ...draft, options: updated });
                           }}
                           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition ${
                             opt.isCorrect
@@ -677,7 +805,7 @@ export function QuizEditorPage() {
                             const updated = draft.options.map((o, i) =>
                               i === idx ? { ...o, text: e.target.value } : o
                             );
-                            setDraft({ ...draft, options: updated });
+                            updateDraft({ ...draft, options: updated });
                           }}
                           className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-ink focus:outline-none"
                         />
@@ -685,7 +813,7 @@ export function QuizEditorPage() {
                           <button
                             type="button"
                             onClick={() =>
-                              setDraft({
+                              updateDraft({
                                 ...draft,
                                 options: draft.options.filter((_, i) => i !== idx),
                               })
@@ -709,7 +837,7 @@ export function QuizEditorPage() {
                 <input
                   type="text"
                   value={draft.explanation ?? ''}
-                  onChange={(e) => setDraft({ ...draft, explanation: e.target.value || null })}
+                  onChange={(e) => updateDraft({ ...draft, explanation: e.target.value || null })}
                   placeholder="Optional explanation for participants..."
                   className="w-full rounded-xl border border-line-strong bg-surface-alt px-4 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
                 />
@@ -743,6 +871,15 @@ export function QuizEditorPage() {
                   src={resolveMediaUrl(quiz.questions[previewIdx].mediaUrl)}
                   alt="Preview"
                   className="mt-4 max-h-56 rounded-2xl object-contain"
+                />
+              )}
+            {quiz.questions[previewIdx].mediaUrl &&
+              quiz.questions[previewIdx].mediaType === 'VIDEO' && (
+                <video
+                  src={resolveMediaUrl(quiz.questions[previewIdx].mediaUrl)}
+                  controls
+                  playsInline
+                  className="mt-4 max-h-60 w-full rounded-2xl bg-black object-contain"
                 />
               )}
             <div className="mt-6 grid gap-3 sm:grid-cols-2">

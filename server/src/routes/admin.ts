@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { COLLECTIONS, getDb } from '../lib/firebase.js';
+import { getSupabase } from '../lib/supabase.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 
@@ -9,42 +9,42 @@ export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole('ADMIN'));
 
 adminRouter.get('/users', asyncHandler(async (_req, res) => {
-  const db = getDb();
-  const [usersSnap, quizzesSnap, sessionsSnap] = await Promise.all([
-    db.collection(COLLECTIONS.users).get(),
-    db.collection(COLLECTIONS.quizzes).get(),
-    db.collection(COLLECTIONS.sessions).get(),
+  const supabase = getSupabase();
+  const [usersRes, quizzesRes, sessionsRes] = await Promise.all([
+    supabase
+      .from('users')
+      .select('id, email, display_name, role, is_active, created_at')
+      .order('created_at', { ascending: false }),
+    supabase.from('quizzes').select('owner_id'),
+    supabase.from('game_sessions').select('host_id'),
   ]);
 
+  if (usersRes.error) throw new Error(usersRes.error.message);
+  if (quizzesRes.error) throw new Error(quizzesRes.error.message);
+  if (sessionsRes.error) throw new Error(sessionsRes.error.message);
+
   const quizCounts = new Map<string, number>();
-  for (const d of quizzesSnap.docs) {
-    const ownerId = d.data().ownerId as string;
-    quizCounts.set(ownerId, (quizCounts.get(ownerId) ?? 0) + 1);
+  for (const q of quizzesRes.data ?? []) {
+    quizCounts.set(q.owner_id, (quizCounts.get(q.owner_id) ?? 0) + 1);
   }
 
   const sessionCounts = new Map<string, number>();
-  for (const d of sessionsSnap.docs) {
-    const hostId = d.data().hostId as string;
-    sessionCounts.set(hostId, (sessionCounts.get(hostId) ?? 0) + 1);
+  for (const s of sessionsRes.data ?? []) {
+    sessionCounts.set(s.host_id, (sessionCounts.get(s.host_id) ?? 0) + 1);
   }
 
-  const users = usersSnap.docs
-    .map((d) => {
-      const u = d.data();
-      return {
-        id: u.id,
-        email: u.email,
-        displayName: u.displayName,
-        role: u.role,
-        isActive: u.isActive,
-        createdAt: u.createdAt,
-        _count: {
-          quizzes: quizCounts.get(u.id) ?? 0,
-          sessions: sessionCounts.get(u.id) ?? 0,
-        },
-      };
-    })
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const users = (usersRes.data ?? []).map((u) => ({
+    id: u.id,
+    email: u.email,
+    displayName: u.display_name,
+    role: u.role,
+    isActive: u.is_active,
+    createdAt: u.created_at,
+    _count: {
+      quizzes: quizCounts.get(u.id) ?? 0,
+      sessions: sessionCounts.get(u.id) ?? 0,
+    },
+  }));
 
   res.json({ users });
 }));
@@ -61,139 +61,148 @@ adminRouter.patch('/users/:id', asyncHandler(async (req, res) => {
     return;
   }
 
-  const db = getDb();
-  const ref = db.collection(COLLECTIONS.users).doc(String(req.params.id));
-  const snap = await ref.get();
-  if (!snap.exists) {
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (parsed.data.role !== undefined) patch.role = parsed.data.role;
+  if (parsed.data.isActive !== undefined) patch.is_active = parsed.data.isActive;
+
+  const supabase = getSupabase();
+  const { data: updated, error } = await supabase
+    .from('users')
+    .update(patch)
+    .eq('id', String(req.params.id))
+    .select('id, email, display_name, role, is_active')
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  if (!updated) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
-
-  const existing = snap.data() as {
-    id: string;
-    email: string;
-    displayName: string;
-    role: string;
-    isActive: boolean;
-  };
-  const updateData = {
-    ...parsed.data,
-    updatedAt: new Date().toISOString(),
-  };
-  await ref.update(updateData);
-  const updated = { ...existing, ...updateData };
 
   res.json({
     user: {
       id: updated.id,
       email: updated.email,
-      displayName: updated.displayName,
+      displayName: updated.display_name,
       role: updated.role,
-      isActive: updated.isActive,
+      isActive: updated.is_active,
     },
   });
 }));
 
 adminRouter.get('/quizzes', asyncHandler(async (_req, res) => {
-  const db = getDb();
-  const [quizzesSnap, usersSnap, sessionsSnap] = await Promise.all([
-    db.collection(COLLECTIONS.quizzes).get(),
-    db.collection(COLLECTIONS.users).get(),
-    db.collection(COLLECTIONS.sessions).get(),
+  const supabase = getSupabase();
+  const [quizzesRes, usersRes, questionsRes, sessionsRes] = await Promise.all([
+    supabase
+      .from('quizzes')
+      .select('id, title, description, category, owner_id, updated_at')
+      .order('updated_at', { ascending: false }),
+    supabase.from('users').select('id, display_name, email'),
+    supabase.from('questions').select('quiz_id'),
+    supabase.from('game_sessions').select('quiz_id'),
   ]);
 
+  if (quizzesRes.error) throw new Error(quizzesRes.error.message);
+  if (usersRes.error) throw new Error(usersRes.error.message);
+  if (questionsRes.error) throw new Error(questionsRes.error.message);
+  if (sessionsRes.error) throw new Error(sessionsRes.error.message);
+
   const userMap = new Map<string, { id: string; displayName: string; email: string }>();
-  for (const d of usersSnap.docs) {
-    const u = d.data();
-    userMap.set(u.id, { id: u.id, displayName: u.displayName, email: u.email });
+  for (const u of usersRes.data ?? []) {
+    userMap.set(u.id, { id: u.id, displayName: u.display_name, email: u.email });
+  }
+
+  const questionCounts = new Map<string, number>();
+  for (const q of questionsRes.data ?? []) {
+    questionCounts.set(q.quiz_id, (questionCounts.get(q.quiz_id) ?? 0) + 1);
   }
 
   const sessionCounts = new Map<string, number>();
-  for (const d of sessionsSnap.docs) {
-    const qId = d.data().quizId as string;
-    sessionCounts.set(qId, (sessionCounts.get(qId) ?? 0) + 1);
+  for (const s of sessionsRes.data ?? []) {
+    sessionCounts.set(s.quiz_id, (sessionCounts.get(s.quiz_id) ?? 0) + 1);
   }
 
-  const quizzes = await Promise.all(
-    quizzesSnap.docs.map(async (d) => {
-      const q = d.data();
-      const qSnap = await d.ref.collection(COLLECTIONS.questions).get();
-      return {
-        id: q.id,
-        title: q.title,
-        description: q.description,
-        category: q.category,
-        ownerId: q.ownerId,
-        updatedAt: q.updatedAt,
-        owner: userMap.get(q.ownerId) ?? { id: q.ownerId, displayName: 'Unknown', email: '' },
-        _count: {
-          questions: qSnap.size,
-          sessions: sessionCounts.get(q.id) ?? 0,
-        },
-      };
-    })
-  );
+  const quizzes = (quizzesRes.data ?? []).map((q) => ({
+    id: q.id,
+    title: q.title,
+    description: q.description,
+    category: q.category,
+    ownerId: q.owner_id,
+    updatedAt: q.updated_at,
+    owner: userMap.get(q.owner_id) ?? { id: q.owner_id, displayName: 'Unknown', email: '' },
+    _count: {
+      questions: questionCounts.get(q.id) ?? 0,
+      sessions: sessionCounts.get(q.id) ?? 0,
+    },
+  }));
 
-  quizzes.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   res.json({ quizzes });
 }));
 
 adminRouter.delete('/quizzes/:id', asyncHandler(async (req, res) => {
-  const db = getDb();
-  const ref = db.collection(COLLECTIONS.quizzes).doc(String(req.params.id));
-  const questionsSnap = await ref.collection(COLLECTIONS.questions).get();
-
-  const batch = db.batch();
-  for (const qDoc of questionsSnap.docs) {
-    batch.delete(qDoc.ref);
-  }
-  batch.delete(ref);
-  await batch.commit();
-
+  const supabase = getSupabase();
+  const { error } = await supabase.from('quizzes').delete().eq('id', String(req.params.id));
+  if (error) throw new Error(error.message);
   res.json({ deleted: true });
 }));
 
 adminRouter.get('/sessions', asyncHandler(async (_req, res) => {
-  const db = getDb();
-  const [sessionsSnap, quizzesSnap, usersSnap] = await Promise.all([
-    db.collection(COLLECTIONS.sessions).get(),
-    db.collection(COLLECTIONS.quizzes).get(),
-    db.collection(COLLECTIONS.users).get(),
+  const supabase = getSupabase();
+  const { data: sessionRows, error } = await supabase
+    .from('game_sessions')
+    .select('id, game_pin, status, created_at, quiz_id, host_id, settings, history')
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (error) throw new Error(error.message);
+
+  const rows = sessionRows ?? [];
+  const sessionIds = rows.map((s) => s.id);
+  const quizIds = [...new Set(rows.map((s) => s.quiz_id))];
+  const hostIds = [...new Set(rows.map((s) => s.host_id))];
+
+  const [quizzesRes, usersRes, participantsRes] = await Promise.all([
+    quizIds.length > 0
+      ? supabase.from('quizzes').select('id, title').in('id', quizIds)
+      : Promise.resolve({ data: [], error: null }),
+    hostIds.length > 0
+      ? supabase.from('users').select('id, display_name, email').in('id', hostIds)
+      : Promise.resolve({ data: [], error: null }),
+    sessionIds.length > 0
+      ? supabase.from('participants').select('session_id').in('session_id', sessionIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
+  if (quizzesRes.error) throw new Error(quizzesRes.error.message);
+  if (usersRes.error) throw new Error(usersRes.error.message);
+  if (participantsRes.error) throw new Error(participantsRes.error.message);
+
   const quizTitleMap = new Map<string, { id: string; title: string }>();
-  for (const d of quizzesSnap.docs) {
-    const q = d.data();
+  for (const q of quizzesRes.data ?? []) {
     quizTitleMap.set(q.id, { id: q.id, title: q.title });
   }
 
   const userMap = new Map<string, { id: string; displayName: string; email: string }>();
-  for (const d of usersSnap.docs) {
-    const u = d.data();
-    userMap.set(u.id, { id: u.id, displayName: u.displayName, email: u.email });
+  for (const u of usersRes.data ?? []) {
+    userMap.set(u.id, { id: u.id, displayName: u.display_name, email: u.email });
   }
 
-  const sortedDocs = [...sessionsSnap.docs]
-    .sort((a, b) => String(b.data().createdAt).localeCompare(String(a.data().createdAt)))
-    .slice(0, 100);
+  const pCounts = new Map<string, number>();
+  for (const p of participantsRes.data ?? []) {
+    pCounts.set(p.session_id, (pCounts.get(p.session_id) ?? 0) + 1);
+  }
 
-  const sessions = await Promise.all(
-    sortedDocs.map(async (d) => {
-      const s = d.data();
-      const pSnap = await d.ref.collection(COLLECTIONS.participants).get();
-      return {
-        id: s.id,
-        gamePin: s.gamePin,
-        status: s.status,
-        createdAt: s.createdAt,
-        quiz: quizTitleMap.get(s.quizId) ?? { id: s.quizId, title: 'Quiz' },
-        host: userMap.get(s.hostId) ?? { id: s.hostId, displayName: 'Host', email: '' },
-        settings: s.settings ?? null,
-        history: s.history ?? null,
-        _count: { participants: pSnap.size },
-      };
-    })
-  );
+  const sessions = rows.map((s) => ({
+    id: s.id,
+    gamePin: s.game_pin,
+    status: s.status,
+    createdAt: s.created_at,
+    quiz: quizTitleMap.get(s.quiz_id) ?? { id: s.quiz_id, title: 'Quiz' },
+    host: userMap.get(s.host_id) ?? { id: s.host_id, displayName: 'Host', email: '' },
+    settings: s.settings ?? null,
+    history: s.history ?? null,
+    _count: { participants: pCounts.get(s.id) ?? 0 },
+  }));
 
   res.json({ sessions });
 }));

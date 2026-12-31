@@ -1,35 +1,37 @@
 import type { MediaType, QuestionDTO, QuestionType } from '@quiz-platform/shared';
 
-export interface StoredOption {
+export interface DbOptionRow {
   id: string;
-  orderIndex: number;
+  question_id?: string;
+  order_index: number;
   text: string;
   color: string;
-  isCorrect: boolean;
+  is_correct: boolean;
 }
 
-export interface StoredQuestion {
+export interface DbQuestionRow {
   id: string;
-  quizId: string;
-  orderIndex: number;
-  type: QuestionType;
+  quiz_id: string;
+  order_index: number;
+  type: string;
   title: string;
-  mediaUrl: string | null;
-  mediaType: MediaType;
-  timeLimitSec: number | null;
+  media_url: string | null;
+  media_type: string;
+  time_limit_sec: number | null;
   points: number;
   explanation: string | null;
-  acceptedAnswers: string[] | string;
-  options: StoredOption[];
+  accepted_answers: unknown;
+  answer_options?: DbOptionRow[];
 }
 
-export function mapQuestionToDTO(q: StoredQuestion): QuestionDTO {
+export function mapQuestionToDTO(q: DbQuestionRow): QuestionDTO {
   let acceptedAnswers: string[] = [];
-  if (Array.isArray(q.acceptedAnswers)) {
-    acceptedAnswers = q.acceptedAnswers;
-  } else if (typeof q.acceptedAnswers === 'string') {
+  if (Array.isArray(q.accepted_answers)) {
+    acceptedAnswers = q.accepted_answers.map((v) => String(v));
+  } else if (typeof q.accepted_answers === 'string') {
     try {
-      acceptedAnswers = JSON.parse(q.acceptedAnswers || '[]');
+      const parsed = JSON.parse(q.accepted_answers || '[]');
+      if (Array.isArray(parsed)) acceptedAnswers = parsed.map((v) => String(v));
     } catch {
       acceptedAnswers = [];
     }
@@ -37,23 +39,23 @@ export function mapQuestionToDTO(q: StoredQuestion): QuestionDTO {
 
   return {
     id: q.id,
-    orderIndex: q.orderIndex,
-    type: q.type,
+    orderIndex: q.order_index,
+    type: q.type as QuestionType,
     title: q.title,
-    mediaUrl: q.mediaUrl ?? null,
-    mediaType: q.mediaType,
-    timeLimitSec: q.timeLimitSec ?? null,
+    mediaUrl: q.media_url ?? null,
+    mediaType: (q.media_type as MediaType) || 'NONE',
+    timeLimitSec: q.time_limit_sec ?? null,
     points: q.points,
     explanation: q.explanation ?? null,
     acceptedAnswers,
-    options: [...(q.options || [])]
-      .sort((a, b) => a.orderIndex - b.orderIndex)
+    options: [...(q.answer_options || [])]
+      .sort((a, b) => a.order_index - b.order_index)
       .map((o) => ({
         id: o.id,
-        orderIndex: o.orderIndex,
+        orderIndex: o.order_index,
         text: o.text,
         color: o.color,
-        isCorrect: o.isCorrect,
+        isCorrect: o.is_correct,
       })),
   };
 }

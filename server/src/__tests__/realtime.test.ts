@@ -1,50 +1,31 @@
+import 'dotenv/config';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import http from 'node:http';
-import { Server } from 'socket.io';
-import { io as ioc, type Socket } from 'socket.io-client';
 import request from 'supertest';
-import type { ClientToServerEvents, ServerToClientEvents } from '@quiz-platform/shared';
 import { createApp } from '../app.js';
-import { registerSocketHandlers } from '../socket/registerSocketHandlers.js';
-import { COLLECTIONS, getDb } from '../lib/firebase.js';
-import type { GameManager } from '../game/GameManager.js';
+import { getSupabase } from '../lib/supabase.js';
 
-type ClientSock = Socket<ServerToClientEvents, ClientToServerEvents>;
+process.env.DISABLE_REALTIME_BROADCAST = 'true';
 
-describe('Phase 4 Real-Time Game Engine', () => {
-  let httpServer: http.Server;
-  let port: number;
-  let manager: GameManager;
+const app = createApp();
+
+describe('Serverless Authoritative Game Engine (Supabase)', () => {
   let hostToken = '';
   let quizId = '';
   let sessionId = '';
   let gamePin = '';
 
-  const sockets: ClientSock[] = [];
-
   beforeAll(async () => {
-    const app = createApp();
-    httpServer = http.createServer(app);
-    const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer);
-    manager = registerSocketHandlers(io);
-
-    await new Promise<void>((resolve) => {
-      httpServer.listen(0, '127.0.0.1', () => {
-        const addr = httpServer.address();
-        port = typeof addr === 'object' && addr ? addr.port : 4099;
-        resolve();
-      });
-    });
-
     const loginRes = await request(app)
       .post('/api/auth/login')
       .send({ email: 'host@quizpulse.dev', password: 'host123' });
+    expect(loginRes.status).toBe(200);
     hostToken = loginRes.body.token;
 
     const quizRes = await request(app)
       .post('/api/quizzes')
       .set('Authorization', `Bearer ${hostToken}`)
-      .send({ title: 'Realtime Engine Test Quiz', category: 'General Knowledge' });
+      .send({ title: 'Serverless Engine Test Quiz', category: 'General Knowledge' });
+    expect(quizRes.status).toBe(201);
     quizId = quizRes.body.quiz.id;
 
     await request(app)
@@ -62,148 +43,183 @@ describe('Phase 4 Real-Time Game Engine', () => {
         ],
       });
 
+    await request(app)
+      .post(`/api/quizzes/${quizId}/questions`)
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        type: 'TRUE_FALSE',
+        title: 'Supabase uses PostgreSQL.',
+        timeLimitSec: 15,
+        points: 1000,
+        options: [
+          { orderIndex: 0, text: 'True', color: '#1368CE', isCorrect: true },
+          { orderIndex: 1, text: 'False', color: '#E21B3C', isCorrect: false },
+        ],
+      });
+
     const sessRes = await request(app)
       .post('/api/sessions')
       .set('Authorization', `Bearer ${hostToken}`)
       .send({
         quizId,
-        settings: { mode: 'CLASSIC', speedScoring: true, defaultDurationSec: 15 },
+        settings: {
+          mode: 'CLASSIC',
+          speedScoring: true,
+          defaultDurationSec: 15,
+          showLeaderboardEachQ: true,
+        },
       });
+    expect(sessRes.status).toBe(201);
     sessionId = sessRes.body.session.id;
     gamePin = sessRes.body.session.gamePin;
   });
 
   afterAll(async () => {
-    for (const s of sockets) s.disconnect();
-    manager.cleanupAll();
-    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-    const db = getDb();
-    if (sessionId) await db.collection(COLLECTIONS.sessions).doc(sessionId).delete().catch(() => {});
-    if (quizId) await db.collection(COLLECTIONS.quizzes).doc(quizId).delete().catch(() => {});
+    const supabase = getSupabase();
+    if (quizId) {
+      // Cascades to sessions, questions, options, teams, participants, answers
+      await supabase.from('quizzes').delete().eq('id', quizId);
+    }
   });
 
-  function connectClient(token?: string): Promise<ClientSock> {
-    return new Promise((resolve) => {
-      const sock: ClientSock = ioc(`http://127.0.0.1:${port}`, {
-        auth: token ? { token } : undefined,
-        transports: ['websocket'],
-      });
-      sockets.push(sock);
-      sock.on('connect', () => resolve(sock));
-    });
-  }
-
-  it('runs full Host-controlled lifecycle, prevents cheating/duplicates, and supports reconnect', async () => {
-    const hostSock = await connectClient(hostToken);
-    const p1Sock = await connectClient();
-    const p2Sock = await connectClient();
-
-    // Host joins room
-    const hostJoinAck = await new Promise<any>((res) =>
-      hostSock.emit('host:join', { sessionId }, res)
-    );
-    expect(hostJoinAck.ok).toBe(true);
-    expect(hostJoinAck.data.phase).toBe('LOBBY');
+  it('runs full Host-controlled lifecycle, prevents cheating/duplicates, honors showLeaderboardEachQ, and persists history', async () => {
+    // Host loads lobby state
+    const hostInit = await request(app)
+      .get(`/api/sessions/${sessionId}/host-state`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(hostInit.status).toBe(200);
+    expect(hostInit.body.state.phase).toBe('LOBBY');
 
     // Players join via PIN
-    const p1Join = await new Promise<any>((res) =>
-      p1Sock.emit('player:join', { gamePin, nickname: 'Alice', avatar: '🦊' }, res)
+    const p1Join = await request(app)
+      .post('/api/sessions/join')
+      .send({ gamePin, nickname: 'Alice', avatar: '🦊' });
+    expect(p1Join.status).toBe(201);
+    const p1Token = p1Join.body.participantToken as string;
+    expect(p1Join.body.state.hostQuestion).toBeUndefined();
+
+    const p2Join = await request(app)
+      .post('/api/sessions/join')
+      .send({ gamePin, nickname: 'Bob', avatar: '🐼' });
+    expect(p2Join.status).toBe(201);
+    const p2Token = p2Join.body.participantToken as string;
+
+    // Duplicate nickname (case-insensitive) is rejected
+    const dupNick = await request(app)
+      .post('/api/sessions/join')
+      .send({ gamePin, nickname: 'alice', avatar: '🦁' });
+    expect(dupNick.status).toBe(409);
+
+    // Unauthenticated player cannot call Host actions
+    const unauthorizedStart = await request(app).post(
+      `/api/sessions/${sessionId}/host/start_game`
     );
-    expect(p1Join.ok).toBe(true);
-    const p1Token = p1Join.data.participantToken;
-    expect(p1Join.data.state.hostQuestion).toBeUndefined();
+    expect(unauthorizedStart.status).toBe(401);
 
-    const p2Join = await new Promise<any>((res) =>
-      p2Sock.emit('player:join', { gamePin, nickname: 'Bob', avatar: '🐼' }, res)
-    );
-    expect(p2Join.ok).toBe(true);
+    // Host starts game -> enters COUNTDOWN
+    const startRes = await request(app)
+      .post(`/api/sessions/${sessionId}/host/start_game`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(startRes.status).toBe(200);
+    expect(startRes.body.state.phase).toBe('COUNTDOWN');
 
-    // Player cannot call Host-only actions
-    const unauthorizedStart = await new Promise<any>((res) =>
-      p1Sock.emit('host:start_game', res)
-    );
-    expect(unauthorizedStart.ok).toBe(false);
+    // Wait 1.6s for server countdown reconciliation -> QUESTION_ACTIVE
+    await new Promise((r) => setTimeout(r, 1650));
 
-    // Host starts game -> waits for QUESTION_ACTIVE
-    const activeStatePromise = new Promise<any>((resolve) => {
-      p1Sock.on('game:state_sync', (state) => {
-        if (state.phase === 'QUESTION_ACTIVE') resolve(state);
-      });
-    });
+    const p1ActiveRes = await request(app)
+      .get('/api/sessions/player/state')
+      .set('X-Participant-Token', p1Token);
+    expect(p1ActiveRes.status).toBe(200);
+    expect(p1ActiveRes.body.state.phase).toBe('QUESTION_ACTIVE');
+    expect(p1ActiveRes.body.state.playerQuestion).toBeTruthy();
+    // Ensure isCorrect is NEVER exposed to players
+    expect(p1ActiveRes.body.state.playerQuestion.options[0].isCorrect).toBeUndefined();
 
-    const startAck = await new Promise<any>((res) => hostSock.emit('host:start_game', res));
-    expect(startAck.ok).toBe(true);
+    // Host pauses & resumes game
+    const pauseRes = await request(app)
+      .post(`/api/sessions/${sessionId}/host/pause_game`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(pauseRes.status).toBe(200);
+    expect(pauseRes.body.state.phase).toBe('PAUSED');
 
-    const activePlayerState = await activeStatePromise;
-    expect(activePlayerState.playerQuestion).toBeTruthy();
-    // Ensure isCorrect is NOT exposed to player
-    expect((activePlayerState.playerQuestion.options[0] as any).isCorrect).toBeUndefined();
-
-    // Host pauses and resumes game
-    const pauseAck = await new Promise<any>((res) => hostSock.emit('host:pause_game', res));
-    expect(pauseAck.ok).toBe(true);
-    const resumeAck = await new Promise<any>((res) => hostSock.emit('host:resume_game', res));
-    expect(resumeAck.ok).toBe(true);
+    const resumeRes = await request(app)
+      .post(`/api/sessions/${sessionId}/host/resume_game`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(resumeRes.status).toBe(200);
+    expect(resumeRes.body.state.phase).toBe('QUESTION_ACTIVE');
 
     // Host adds 5s
-    const addTimeAck = await new Promise<any>((res) =>
-      hostSock.emit('host:timer_add', { seconds: 5 }, res)
-    );
-    expect(addTimeAck.ok).toBe(true);
+    const addTimeRes = await request(app)
+      .post(`/api/sessions/${sessionId}/host/timer_add`)
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({ seconds: 5 });
+    expect(addTimeRes.status).toBe(200);
+    expect(addTimeRes.body.state.timer.durationMs).toBe(20000);
 
     // Alice submits correct answer ('4')
-    const q = activePlayerState.playerQuestion;
-    const correctOpt = q.options.find((o: any) => o.text === '4');
-    const wrongOpt = q.options.find((o: any) => o.text === '3');
+    const q = p1ActiveRes.body.state.playerQuestion;
+    const correctOpt = q.options.find((o: { text: string }) => o.text === '4');
+    const wrongOpt = q.options.find((o: { text: string }) => o.text === '3');
 
-    const ans1 = await new Promise<any>((res) =>
-      p1Sock.emit('player:submit_answer', { questionId: q.id, selectedOptionIds: [correctOpt.id] }, res)
-    );
-    expect(ans1.ok).toBe(true);
+    const ans1 = await request(app)
+      .post('/api/sessions/player/answer')
+      .set('X-Participant-Token', p1Token)
+      .send({ questionId: q.id, selectedOptionIds: [correctOpt.id] });
+    expect(ans1.status).toBe(200);
+    expect(ans1.body.accepted).toBe(true);
 
-    // Duplicate submission is rejected
-    const dupAns = await new Promise<any>((res) =>
-      p1Sock.emit('player:submit_answer', { questionId: q.id, selectedOptionIds: [correctOpt.id] }, res)
-    );
-    expect(dupAns.ok).toBe(false);
+    // Duplicate answer submission is rejected (409)
+    const dupAns = await request(app)
+      .post('/api/sessions/player/answer')
+      .set('X-Participant-Token', p1Token)
+      .send({ questionId: q.id, selectedOptionIds: [correctOpt.id] });
+    expect(dupAns.status).toBe(409);
 
-    // Bob submits wrong answer ('3')
-    const ans2 = await new Promise<any>((res) =>
-      p2Sock.emit('player:submit_answer', { questionId: q.id, selectedOptionIds: [wrongOpt.id] }, res)
-    );
-    expect(ans2.ok).toBe(true);
+    // Bob submits wrong answer ('3') -> all players answered -> QUESTION_ENDED
+    const ans2 = await request(app)
+      .post('/api/sessions/player/answer')
+      .set('X-Participant-Token', p2Token)
+      .send({ questionId: q.id, selectedOptionIds: [wrongOpt.id] });
+    expect(ans2.status).toBe(200);
+    expect(ans2.body.state.phase).toBe('QUESTION_ENDED');
 
     // Host reveals answer
-    const revealPromise = new Promise<any>((resolve) => {
-      p1Sock.on('game:state_sync', (state) => {
-        if (state.phase === 'ANSWER_REVEALED') resolve(state);
-      });
-    });
-    const revealAck = await new Promise<any>((res) => hostSock.emit('host:reveal_answer', res));
-    expect(revealAck.ok).toBe(true);
+    const revealRes = await request(app)
+      .post(`/api/sessions/${sessionId}/host/reveal_answer`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(revealRes.status).toBe(200);
+    expect(revealRes.body.state.phase).toBe('ANSWER_REVEALED');
 
-    const revealedState = await revealPromise;
-    expect(revealedState.selfResult.isCorrect).toBe(true);
-    expect(revealedState.selfResult.pointsAwarded).toBeGreaterThan(0);
+    // Player fetches state (rejoin / reconnect check)
+    const p1Revealed = await request(app)
+      .get('/api/sessions/player/state')
+      .set('X-Participant-Token', p1Token);
+    expect(p1Revealed.status).toBe(200);
+    expect(p1Revealed.body.state.selfResult.isCorrect).toBe(true);
+    expect(p1Revealed.body.state.selfResult.pointsAwarded).toBeGreaterThan(0);
 
-    // Alice disconnects and reconnects via player:rejoin
-    p1Sock.disconnect();
-    const p1Reconnected = await connectClient();
-    const rejoinAck = await new Promise<any>((res) =>
-      p1Reconnected.emit('player:rejoin', { participantToken: p1Token }, res)
-    );
-    expect(rejoinAck.ok).toBe(true);
-    expect(rejoinAck.data.self.nickname).toBe('Alice');
-    expect(rejoinAck.data.self.score).toBe(revealedState.selfResult.pointsAwarded);
+    // Clicking Next from ANSWER_REVEALED with showLeaderboardEachQ=true shows LEADERBOARD first
+    const nextToBoard = await request(app)
+      .post(`/api/sessions/${sessionId}/host/next_question`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(nextToBoard.status).toBe(200);
+    expect(nextToBoard.body.state.phase).toBe('LEADERBOARD');
 
-    // Host ends game & verifies GameHistory persisted
-    const endAck = await new Promise<any>((res) => hostSock.emit('host:end_game', res));
-    expect(endAck.ok).toBe(true);
+    // Host ends game & verifies GameHistory persisted in Supabase
+    const endRes = await request(app)
+      .post(`/api/sessions/${sessionId}/host/end_game`)
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(endRes.status).toBe(200);
+    expect(endRes.body.state.phase).toBe('FINISHED');
 
-    const sessionDoc = await getDb().collection(COLLECTIONS.sessions).doc(sessionId).get();
-    const history = sessionDoc.data()?.history;
-    expect(history).toBeTruthy();
-    expect(history?.totalParticipants).toBe(2);
-    expect(history?.averageAccuracy).toBe(50);
-  });
+    const { data: sessionRow } = await getSupabase()
+      .from('game_sessions')
+      .select('history')
+      .eq('id', sessionId)
+      .single();
+
+    expect(sessionRow?.history).toBeTruthy();
+    expect(sessionRow?.history.totalParticipants).toBe(2);
+    expect(sessionRow?.history.averageAccuracy).toBe(50);
+  }, 20000);
 });

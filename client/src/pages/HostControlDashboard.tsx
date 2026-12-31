@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { io, type Socket } from 'socket.io-client';
 import {
   Ban,
   BarChart3,
@@ -30,35 +29,69 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type {
-  AnswerStatsDTO,
-  ClientToServerEvents,
-  GameStateSyncPayload,
-  ParticipantDTO,
-  ServerToClientEvents,
+import {
+  REALTIME_CHANNEL_PREFIX,
+  REALTIME_EVENT_NAME,
+  type GameStateSyncPayload,
+  type RealtimeSessionEvent,
 } from '@quiz-platform/shared';
-import { API_BASE_URL, getAuthToken, resolveMediaUrl } from '../lib/api';
+import { apiFetch, getAuthToken, resolveMediaUrl } from '../lib/api';
+import { getSupabaseClient } from '../lib/supabase';
 import { soundEngine } from '../lib/sound';
 import { useSyncedTimer } from '../hooks/useSyncedTimer';
 import { ThemeSelector } from '../components/ThemeSelector';
 
-type HostSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
-
 export function HostControlDashboard() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
-  const socketRef = useRef<HostSocket | null>(null);
 
   const [state, setState] = useState<GameStateSyncPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [customSec, setCustomSec] = useState('30');
-  const [selectedParticipant, setSelectedParticipant] = useState<ParticipantDTO | null>(null);
+  const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<'controls' | 'stage' | 'players'>('stage');
   const [isConnected, setIsConnected] = useState(true);
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
 
   const { seconds, progress } = useSyncedTimer(state?.timer);
+  const reconcileTimerRef = useRef<number | null>(null);
 
+  const fetchHostState = useCallback(async () => {
+    if (!sessionId) return;
+    try {
+      const res = await apiFetch<{ state: GameStateSyncPayload }>(
+        `/api/sessions/${sessionId}/host-state`
+      );
+      setState(res.state);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load Host session');
+    }
+  }, [sessionId]);
+
+  const sendHostAction = useCallback(
+    async (action: string, body: Record<string, unknown> = {}) => {
+      if (!sessionId) return;
+      try {
+        setActionError(null);
+        const res = await apiFetch<{ state: GameStateSyncPayload }>(
+          `/api/sessions/${sessionId}/host/${action}`,
+          {
+            method: 'POST',
+            body: JSON.stringify(body),
+          }
+        );
+        setState(res.state);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Host action failed');
+      }
+    },
+    [sessionId]
+  );
+
+  // Initial load + Supabase Realtime subscription (Broadcast + Presence)
   useEffect(() => {
     const token = getAuthToken();
     if (!token || !sessionId) {
@@ -66,55 +99,106 @@ export function HostControlDashboard() {
       return;
     }
 
-    const socket: HostSocket = io(API_BASE_URL || undefined, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-    });
-    socketRef.current = socket;
+    fetchHostState();
 
-    socket.on('connect', () => {
-      setIsConnected(true);
-      socket.emit('host:join', { sessionId }, (ack) => {
-        if (ack.ok && ack.data) {
-          setState(ack.data);
-          setError(null);
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      const pollId = window.setInterval(fetchHostState, 2000);
+      return () => {
+        soundEngine.setLobbyMusic(false);
+        window.clearInterval(pollId);
+      };
+    }
+
+    const channel = supabase.channel(`${REALTIME_CHANNEL_PREFIX}${sessionId}`, {
+      config: {
+        presence: { key: `host:${sessionId}` },
+      },
+    });
+
+    channel
+      .on('broadcast', { event: REALTIME_EVENT_NAME }, ({ payload }) => {
+        const evt = payload as RealtimeSessionEvent;
+        if (!evt) return;
+        if (evt.type === 'timer_sync') {
+          setState((prev) => (prev ? { ...prev, timer: evt.timer } : prev));
+        } else if (evt.type === 'audio_state') {
+          setState((prev) =>
+            prev ? { ...prev, settings: { ...prev.settings, ...evt.audio } } : prev
+          );
         } else {
-          setError(ack.error || 'Failed to connect as Host');
+          fetchHostState();
+        }
+      })
+      .on('presence', { event: 'sync' }, () => {
+        const presenceState = channel.presenceState<{ participantId?: string }>();
+        const active = new Set<string>();
+        for (const entries of Object.values(presenceState)) {
+          for (const entry of entries) {
+            if (entry.participantId) active.add(entry.participantId);
+          }
+        }
+        setOnlineIds(active);
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setIsConnected(true);
+          channel.track({ role: 'host' });
+          fetchHostState();
+        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setIsConnected(false);
         }
       });
-    });
 
-    socket.on('disconnect', () => {
-      setIsConnected(false);
-    });
-
-    socket.on('game:state_sync', (nextState) => {
-      setState(nextState);
-    });
-
-    socket.on('timer:sync', (timer) => {
-      setState((prev) => (prev ? { ...prev, timer } : prev));
-    });
-
-    socket.on('host:participants_update', (participants) => {
-      setState((prev) => (prev ? { ...prev, participants } : prev));
-    });
-
-    socket.on('host:answer_stats', (answerStats: AnswerStatsDTO) => {
-      setState((prev) => (prev ? { ...prev, answerStats } : prev));
-    });
-
-    socket.on('audio:state', (audio) => {
-      setState((prev) =>
-        prev ? { ...prev, settings: { ...prev.settings, ...audio } } : prev
-      );
-    });
+    // Lightweight safety net sync every 10s
+    const fallbackPoll = window.setInterval(fetchHostState, 10000);
 
     return () => {
       soundEngine.setLobbyMusic(false);
-      socket.disconnect();
+      window.clearInterval(fallbackPoll);
+      supabase.removeChannel(channel);
     };
-  }, [sessionId, navigate]);
+  }, [sessionId, navigate, fetchHostState]);
+
+  // Auto-reconcile COUNTDOWN -> QUESTION_ACTIVE and QUESTION_ACTIVE -> QUESTION_ENDED
+  useEffect(() => {
+    if (reconcileTimerRef.current) {
+      window.clearTimeout(reconcileTimerRef.current);
+      reconcileTimerRef.current = null;
+    }
+    if (!state) return;
+
+    const offset = state.timer.serverNow - Date.now();
+    if (state.phase === 'COUNTDOWN' && state.timer.countdownEndsAt) {
+      const delay = Math.max(50, state.timer.countdownEndsAt - (Date.now() + offset) + 80);
+      reconcileTimerRef.current = window.setTimeout(fetchHostState, delay);
+    } else if (
+      state.phase === 'QUESTION_ACTIVE' &&
+      state.timer.enabled &&
+      state.timer.isRunning &&
+      !state.timer.isPaused &&
+      state.timer.endsAt
+    ) {
+      const delay = Math.max(50, state.timer.endsAt - (Date.now() + offset) + 120);
+      reconcileTimerRef.current = window.setTimeout(fetchHostState, delay);
+    }
+
+    return () => {
+      if (reconcileTimerRef.current) {
+        window.clearTimeout(reconcileTimerRef.current);
+        reconcileTimerRef.current = null;
+      }
+    };
+  }, [
+    state?.phase,
+    state?.timer.countdownEndsAt,
+    state?.timer.endsAt,
+    state?.timer.isRunning,
+    state?.timer.isPaused,
+    state?.timer.enabled,
+    state?.timer.serverNow,
+    fetchHostState,
+  ]);
 
   useEffect(() => {
     if (!state) return;
@@ -123,10 +207,6 @@ export function HostControlDashboard() {
       (state.phase === 'LOBBY' || state.phase === 'QUESTION_ACTIVE');
     soundEngine.setLobbyMusic(shouldPlayMusic);
   }, [state?.settings.musicEnabled, state?.phase]);
-
-  const emitHost = (fn: (s: HostSocket) => void) => {
-    if (socketRef.current) fn(socketRef.current);
-  };
 
   const copyJoinLink = () => {
     if (!state) return;
@@ -161,6 +241,8 @@ export function HostControlDashboard() {
   const participants = state.participants ?? [];
   const pendingPlayers = participants.filter((p) => p.approvalStatus === 'PENDING');
   const activePlayers = participants.filter((p) => p.approvalStatus === 'APPROVED' && !p.isBlocked);
+  const selectedParticipant =
+    participants.find((p) => p.id === selectedParticipantId) ?? null;
   const stats = state.answerStats;
   const q = state.hostQuestion;
 
@@ -178,7 +260,9 @@ export function HostControlDashboard() {
             </button>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <h1 className="truncate text-sm font-extrabold text-ink sm:text-base">{state.quizTitle}</h1>
+                <h1 className="truncate text-sm font-extrabold text-ink sm:text-base">
+                  {state.quizTitle}
+                </h1>
                 <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-ink sm:px-2.5 sm:text-[11px]">
                   {state.phase.replace('_', ' ')}
                 </span>
@@ -192,7 +276,9 @@ export function HostControlDashboard() {
           {/* Game PIN & Copy Link */}
           <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-accent-border bg-accent-soft px-3 py-1.5 sm:w-auto sm:justify-start sm:gap-3 sm:px-4">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold text-accent-ink uppercase sm:text-xs">PIN</span>
+              <span className="text-[11px] font-semibold text-accent-ink uppercase sm:text-xs">
+                PIN
+              </span>
               <span className="font-mono-pin text-lg font-extrabold tracking-widest text-ink sm:text-2xl">
                 {state.gamePin}
               </span>
@@ -212,9 +298,7 @@ export function HostControlDashboard() {
             <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 onClick={() =>
-                  emitHost((s) =>
-                    s.emit('host:update_audio', { musicEnabled: !state.settings.musicEnabled })
-                  )
+                  sendHostAction('update_audio', { musicEnabled: !state.settings.musicEnabled })
                 }
                 className={`rounded-xl border p-2.5 text-xs font-bold transition ${
                   state.settings.musicEnabled
@@ -228,9 +312,7 @@ export function HostControlDashboard() {
               </button>
               <button
                 onClick={() =>
-                  emitHost((s) =>
-                    s.emit('host:update_audio', { sfxEnabled: !state.settings.sfxEnabled })
-                  )
+                  sendHostAction('update_audio', { sfxEnabled: !state.settings.sfxEnabled })
                 }
                 className={`rounded-xl border p-2.5 text-xs font-bold transition ${
                   state.settings.sfxEnabled
@@ -248,9 +330,7 @@ export function HostControlDashboard() {
               </button>
               <button
                 onClick={() =>
-                  emitHost((s) =>
-                    s.emit('host:toggle_lobby_lock', { locked: !state.isLobbyLocked })
-                  )
+                  sendHostAction('toggle_lobby_lock', { locked: !state.isLobbyLocked })
                 }
                 className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
                   state.isLobbyLocked
@@ -258,13 +338,19 @@ export function HostControlDashboard() {
                     : 'border-line-strong bg-surface text-ink-muted hover:text-ink'
                 }`}
               >
-                {state.isLobbyLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{state.isLobbyLocked ? 'Lobby Locked' : 'Lock Lobby'}</span>
+                {state.isLobbyLocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Unlock className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {state.isLobbyLocked ? 'Lobby Locked' : 'Lock Lobby'}
+                </span>
               </button>
               <button
                 onClick={() => {
                   if (window.confirm('End this game session and show final standings?')) {
-                    emitHost((s) => s.emit('host:end_game'));
+                    sendHostAction('end_game');
                   }
                 }}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-danger-solid px-3.5 py-2 text-xs font-bold text-white hover:bg-danger-solid-hover"
@@ -308,14 +394,25 @@ export function HostControlDashboard() {
       {!isConnected && (
         <div className="flex items-center justify-center gap-2 border-b border-warning-border bg-warning-bg px-4 py-2 text-xs font-bold text-warning-ink">
           <WifiOff className="h-3.5 w-3.5" />
-          Connection lost — reconnecting Host Command Center...
+          Realtime disconnected — syncing via fallback polling...
         </div>
       )}
 
-      {/* 3-Column Command Center (Tabbed on mobile/tablet, 3 columns on lg+) */}
+      {actionError && (
+        <div className="flex items-center justify-between border-b border-danger-border bg-danger-bg px-4 py-2 text-xs font-bold text-danger-ink">
+          <span>{actionError}</span>
+          <button onClick={() => setActionError(null)}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* 3-Column Command Center */}
       <div className="mx-auto grid max-w-[1600px] gap-5 p-3 sm:p-4 lg:grid-cols-12">
         {/* LEFT COLUMN: Game Flow Controls */}
-        <aside className={`space-y-4 lg:col-span-3 lg:block ${mobileTab === 'controls' ? 'block' : 'hidden'}`}>
+        <aside
+          className={`space-y-4 lg:col-span-3 lg:block ${mobileTab === 'controls' ? 'block' : 'hidden'}`}
+        >
           <div className="card-shadow theme-transition rounded-2xl border border-line bg-surface p-4">
             <h2 className="text-xs font-bold tracking-wider text-ink-muted uppercase">
               Game Flow Controls
@@ -324,7 +421,7 @@ export function HostControlDashboard() {
             <div className="mt-3 grid grid-cols-2 gap-2">
               {state.phase === 'LOBBY' ? (
                 <button
-                  onClick={() => emitHost((s) => s.emit('host:start_game'))}
+                  onClick={() => sendHostAction('start_game')}
                   className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
                 >
                   <Play className="h-4 w-4 fill-current" />
@@ -332,7 +429,7 @@ export function HostControlDashboard() {
                 </button>
               ) : state.phase === 'PAUSED' ? (
                 <button
-                  onClick={() => emitHost((s) => s.emit('host:resume_game'))}
+                  onClick={() => sendHostAction('resume_game')}
                   className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
                 >
                   <Play className="h-4 w-4 fill-current" />
@@ -340,7 +437,7 @@ export function HostControlDashboard() {
                 </button>
               ) : (
                 <button
-                  onClick={() => emitHost((s) => s.emit('host:pause_game'))}
+                  onClick={() => sendHostAction('pause_game')}
                   disabled={state.phase !== 'QUESTION_ACTIVE'}
                   className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
                 >
@@ -350,16 +447,17 @@ export function HostControlDashboard() {
               )}
 
               <button
-                onClick={() => emitHost((s) => s.emit('host:prev_question', { rerun: false }))}
+                onClick={() => sendHostAction('prev_question', { rerun: false })}
                 disabled={state.currentQuestionIndex === 0 || state.phase === 'LOBBY'}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+                title="Review previous question without changing scores"
               >
                 <SkipBack className="h-3.5 w-3.5" />
-                Previous
+                Review Prev
               </button>
 
               <button
-                onClick={() => emitHost((s) => s.emit('host:next_question'))}
+                onClick={() => sendHostAction('next_question')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
                 className="flex items-center justify-center gap-1.5 rounded-xl bg-accent py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-40"
               >
@@ -368,7 +466,20 @@ export function HostControlDashboard() {
               </button>
 
               <button
-                onClick={() => emitHost((s) => s.emit('host:restart_question'))}
+                onClick={() => {
+                  if (window.confirm('Roll back previous question scores and re-run it?')) {
+                    sendHostAction('prev_question', { rerun: true });
+                  }
+                }}
+                disabled={state.currentQuestionIndex === 0 || state.phase === 'LOBBY'}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Re-run Prev
+              </button>
+
+              <button
+                onClick={() => sendHostAction('restart_question')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
               >
@@ -377,15 +488,15 @@ export function HostControlDashboard() {
               </button>
 
               <button
-                onClick={() => emitHost((s) => s.emit('host:skip_question'))}
+                onClick={() => sendHostAction('skip_question')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
+                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-alt py-2 text-xs font-bold text-ink hover:bg-surface-hover disabled:opacity-40"
               >
-                Skip Q
+                Skip Question
               </button>
 
               <button
-                onClick={() => emitHost((s) => s.emit('host:reveal_answer'))}
+                onClick={() => sendHostAction('reveal_answer')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-success-border bg-success-bg py-2.5 text-xs font-bold text-success-ink hover:opacity-90 disabled:opacity-40"
               >
@@ -394,7 +505,7 @@ export function HostControlDashboard() {
               </button>
 
               <button
-                onClick={() => emitHost((s) => s.emit('host:show_leaderboard'))}
+                onClick={() => sendHostAction('show_leaderboard')}
                 disabled={state.phase === 'LOBBY' || state.phase === 'FINISHED'}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-warning-border bg-warning-bg py-2.5 text-xs font-bold text-warning-ink hover:opacity-90 disabled:opacity-40"
               >
@@ -429,30 +540,28 @@ export function HostControlDashboard() {
               {[5, 10, 15].map((sec) => (
                 <button
                   key={sec}
-                  onClick={() => emitHost((s) => s.emit('host:timer_add', { seconds: sec }))}
+                  onClick={() => sendHostAction('timer_add', { seconds: sec })}
                   className="rounded-lg border border-success-border bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
                 >
                   +{sec}s
                 </button>
               ))}
               <button
-                onClick={() => emitHost((s) => s.emit('host:timer_reduce', { seconds: 5 }))}
+                onClick={() => sendHostAction('timer_reduce', { seconds: 5 })}
                 className="rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
               >
                 -5s
               </button>
               <button
                 onClick={() =>
-                  emitHost((s) =>
-                    s.emit(state.timer.isPaused ? 'host:timer_resume' : 'host:timer_pause')
-                  )
+                  sendHostAction(state.timer.isPaused ? 'timer_resume' : 'timer_pause')
                 }
                 className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
               >
                 {state.timer.isPaused ? 'Resume' : 'Pause'}
               </button>
               <button
-                onClick={() => emitHost((s) => s.emit('host:timer_end_now'))}
+                onClick={() => sendHostAction('timer_end_now')}
                 className="rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-bold text-danger-ink hover:opacity-90"
               >
                 End Now
@@ -470,14 +579,14 @@ export function HostControlDashboard() {
               />
               <button
                 onClick={() =>
-                  emitHost((s) => s.emit('host:timer_set', { seconds: Number(customSec) || 20 }))
+                  sendHostAction('timer_set', { seconds: Number(customSec) || 20 })
                 }
                 className="flex-1 rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
               >
                 Set Custom
               </button>
               <button
-                onClick={() => emitHost((s) => s.emit('host:timer_disable'))}
+                onClick={() => sendHostAction('timer_disable')}
                 className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-ink-muted hover:text-ink"
               >
                 Disable
@@ -487,7 +596,9 @@ export function HostControlDashboard() {
         </aside>
 
         {/* CENTER STAGE: Live Question + Real-Time Answer Monitoring */}
-        <main className={`space-y-5 lg:col-span-5 lg:block ${mobileTab === 'stage' ? 'block' : 'hidden'}`}>
+        <main
+          className={`space-y-5 lg:col-span-5 lg:block ${mobileTab === 'stage' ? 'block' : 'hidden'}`}
+        >
           {state.phase === 'LOBBY' ? (
             <div className="card-shadow theme-transition rounded-3xl border border-line bg-surface p-8 text-center">
               <p className="text-xs font-bold tracking-widest text-accent-ink uppercase">
@@ -585,6 +696,14 @@ export function HostControlDashboard() {
                       src={resolveMediaUrl(q.mediaUrl)}
                       alt="Question"
                       className="mt-4 max-h-48 rounded-2xl object-contain"
+                    />
+                  )}
+                  {q.mediaUrl && q.mediaType === 'VIDEO' && (
+                    <video
+                      src={resolveMediaUrl(q.mediaUrl)}
+                      controls
+                      playsInline
+                      className="mt-4 max-h-56 w-full rounded-2xl bg-black object-contain"
                     />
                   )}
                   <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -686,13 +805,11 @@ export function HostControlDashboard() {
                             </div>
                             <button
                               onClick={() =>
-                                emitHost((s) =>
-                                  s.emit('host:override_answer', {
-                                    participantId: sa.participantId,
-                                    questionId: q.id,
-                                    isCorrect: !sa.isCorrect,
-                                  })
-                                )
+                                sendHostAction('override_answer', {
+                                  participantId: sa.participantId,
+                                  questionId: q.id,
+                                  isCorrect: !sa.isCorrect,
+                                })
                               }
                               className={`rounded-lg px-2.5 py-1 font-bold ${
                                 sa.isCorrect
@@ -714,7 +831,9 @@ export function HostControlDashboard() {
         </main>
 
         {/* RIGHT COLUMN: Participant Management Panel */}
-        <aside className={`space-y-4 lg:col-span-4 lg:block ${mobileTab === 'players' ? 'block' : 'hidden'}`}>
+        <aside
+          className={`space-y-4 lg:col-span-4 lg:block ${mobileTab === 'players' ? 'block' : 'hidden'}`}
+        >
           {/* Pending Approvals */}
           {pendingPlayers.length > 0 && (
             <div className="rounded-2xl border border-warning-border bg-warning-bg p-4">
@@ -734,12 +853,10 @@ export function HostControlDashboard() {
                     <div className="flex gap-1.5">
                       <button
                         onClick={() =>
-                          emitHost((s) =>
-                            s.emit('host:approve_participant', {
-                              participantId: p.id,
-                              approved: true,
-                            })
-                          )
+                          sendHostAction('approve_participant', {
+                            participantId: p.id,
+                            approved: true,
+                          })
                         }
                         className="rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
                         title="Approve"
@@ -748,12 +865,10 @@ export function HostControlDashboard() {
                       </button>
                       <button
                         onClick={() =>
-                          emitHost((s) =>
-                            s.emit('host:approve_participant', {
-                              participantId: p.id,
-                              approved: false,
-                            })
-                          )
+                          sendHostAction('approve_participant', {
+                            participantId: p.id,
+                            approved: false,
+                          })
                         }
                         className="rounded-lg bg-danger-solid p-1.5 text-white hover:bg-danger-solid-hover"
                         title="Reject"
@@ -782,66 +897,80 @@ export function HostControlDashboard() {
                   Waiting for players to join...
                 </p>
               ) : (
-                activePlayers.map((p) => (
-                  <div
-                    key={p.id}
-                    onClick={() => setSelectedParticipant(p)}
-                    className={`flex cursor-pointer items-center justify-between rounded-xl border p-2.5 transition ${
-                      selectedParticipant?.id === p.id
-                        ? 'border-accent bg-accent-soft'
-                        : 'border-line bg-surface-alt hover:border-line-strong'
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="font-mono-pin w-5 text-xs font-bold text-ink-subtle">
-                        #{p.rank || '-'}
-                      </span>
-                      <span className="text-lg">{p.avatar}</span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-bold text-ink">
-                            {p.nickname}
-                          </span>
-                          <span
-                            className={`h-2 w-2 rounded-full ${
-                              p.connectionStatus === 'CONNECTED' ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
-                            }`}
-                            title={p.connectionStatus}
-                          />
-                          {p.isDisqualified && (
-                            <span className="rounded bg-danger-bg px-1.5 text-[10px] font-bold text-danger-ink">
-                              DQ
+                activePlayers.map((p) => {
+                  const isOnline =
+                    onlineIds.size > 0
+                      ? onlineIds.has(p.id)
+                      : p.connectionStatus === 'CONNECTED';
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setSelectedParticipantId(p.id)}
+                      className={`flex cursor-pointer items-center justify-between rounded-xl border p-2.5 transition ${
+                        selectedParticipant?.id === p.id
+                          ? 'border-accent bg-accent-soft'
+                          : 'border-line bg-surface-alt hover:border-line-strong'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="font-mono-pin w-5 text-xs font-bold text-ink-subtle">
+                          #{p.rank || '-'}
+                        </span>
+                        <span className="text-lg">{p.avatar}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-ink">
+                              {p.nickname}
                             </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-ink-muted">
-                          {p.hasAnsweredCurrent ? 'Submitted' : 'Thinking...'}
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                isOnline ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                              }`}
+                              title={isOnline ? 'Connected' : 'Offline'}
+                            />
+                            {p.isDisqualified && (
+                              <span className="rounded bg-danger-bg px-1.5 text-[10px] font-bold text-danger-ink">
+                                DQ
+                              </span>
+                            )}
+                            {p.isMuted && (
+                              <span className="rounded bg-surface px-1.5 text-[10px] font-bold text-ink-muted">
+                                Muted
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-ink-muted">
+                            {p.hasAnsweredCurrent ? 'Submitted' : 'Thinking...'}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-pin text-sm font-extrabold text-success-ink">
-                        {p.score}
-                      </span>
-                      <Sliders className="h-3.5 w-3.5 text-ink-subtle" />
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-pin text-sm font-extrabold text-success-ink">
+                          {p.score}
+                        </span>
+                        <Sliders className="h-3.5 w-3.5 text-ink-subtle" />
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
 
-          {/* Selected Participant Moderation & Score Drawer */}
+          {/* Selected Participant Moderation & Score Drawer (live derived from state!) */}
           {selectedParticipant && (
             <div className="card-shadow rounded-2xl border border-accent-border bg-surface p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 font-bold text-ink">
                   <span>{selectedParticipant.avatar}</span>
                   <span>{selectedParticipant.nickname}</span>
+                  <span className="font-mono-pin text-xs text-success-ink">
+                    ({selectedParticipant.score} pts)
+                  </span>
                 </div>
                 <button
-                  onClick={() => setSelectedParticipant(null)}
+                  onClick={() => setSelectedParticipantId(null)}
                   className="text-ink-muted hover:text-ink"
                 >
                   <X className="h-4 w-4" />
@@ -851,12 +980,10 @@ export function HostControlDashboard() {
               <div className="mt-3 grid grid-cols-4 gap-1.5">
                 <button
                   onClick={() =>
-                    emitHost((s) =>
-                      s.emit('host:adjust_score', {
-                        participantId: selectedParticipant.id,
-                        delta: 100,
-                      })
-                    )
+                    sendHostAction('adjust_score', {
+                      participantId: selectedParticipant.id,
+                      delta: 100,
+                    })
                   }
                   className="flex items-center justify-center gap-1 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
                 >
@@ -864,12 +991,10 @@ export function HostControlDashboard() {
                 </button>
                 <button
                   onClick={() =>
-                    emitHost((s) =>
-                      s.emit('host:adjust_score', {
-                        participantId: selectedParticipant.id,
-                        delta: 500,
-                      })
-                    )
+                    sendHostAction('adjust_score', {
+                      participantId: selectedParticipant.id,
+                      delta: 500,
+                    })
                   }
                   className="flex items-center justify-center gap-1 rounded-lg bg-success-bg py-1.5 text-xs font-bold text-success-ink hover:opacity-90"
                 >
@@ -877,12 +1002,10 @@ export function HostControlDashboard() {
                 </button>
                 <button
                   onClick={() =>
-                    emitHost((s) =>
-                      s.emit('host:adjust_score', {
-                        participantId: selectedParticipant.id,
-                        delta: -100,
-                      })
-                    )
+                    sendHostAction('adjust_score', {
+                      participantId: selectedParticipant.id,
+                      delta: -100,
+                    })
                   }
                   className="flex items-center justify-center gap-1 rounded-lg bg-warning-bg py-1.5 text-xs font-bold text-warning-ink hover:opacity-90"
                 >
@@ -890,9 +1013,7 @@ export function HostControlDashboard() {
                 </button>
                 <button
                   onClick={() =>
-                    emitHost((s) =>
-                      s.emit('host:reset_score', { participantId: selectedParticipant.id })
-                    )
+                    sendHostAction('reset_score', { participantId: selectedParticipant.id })
                   }
                   className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-bold text-ink hover:bg-surface-hover"
                 >
@@ -900,15 +1021,37 @@ export function HostControlDashboard() {
                 </button>
               </div>
 
+              {state.settings.mode === 'TEAM' && state.teams.length > 0 && (
+                <div className="mt-3">
+                  <label className="mb-1 block text-[11px] font-bold text-ink-muted uppercase">
+                    Assign Team
+                  </label>
+                  <select
+                    value={selectedParticipant.teamId ?? ''}
+                    onChange={(e) =>
+                      sendHostAction('assign_team', {
+                        participantId: selectedParticipant.id,
+                        teamId: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1.5 text-xs font-bold text-ink"
+                  >
+                    {state.teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 <button
                   onClick={() =>
-                    emitHost((s) =>
-                      s.emit('host:mute_participant', {
-                        participantId: selectedParticipant.id,
-                        muted: !selectedParticipant.isMuted,
-                      })
-                    )
+                    sendHostAction('mute_participant', {
+                      participantId: selectedParticipant.id,
+                      muted: !selectedParticipant.isMuted,
+                    })
                   }
                   className="rounded-lg border border-line-strong bg-surface-alt py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover"
                 >
@@ -916,12 +1059,10 @@ export function HostControlDashboard() {
                 </button>
                 <button
                   onClick={() =>
-                    emitHost((s) =>
-                      s.emit('host:disqualify_participant', {
-                        participantId: selectedParticipant.id,
-                        disqualified: !selectedParticipant.isDisqualified,
-                      })
-                    )
+                    sendHostAction('disqualify_participant', {
+                      participantId: selectedParticipant.id,
+                      disqualified: !selectedParticipant.isDisqualified,
+                    })
                   }
                   className="rounded-lg border border-warning-border bg-warning-bg py-1.5 text-xs font-semibold text-warning-ink hover:opacity-90"
                 >
@@ -929,13 +1070,11 @@ export function HostControlDashboard() {
                 </button>
                 <button
                   onClick={() => {
-                    emitHost((s) =>
-                      s.emit('host:remove_participant', {
-                        participantId: selectedParticipant.id,
-                        block: false,
-                      })
-                    );
-                    setSelectedParticipant(null);
+                    sendHostAction('remove_participant', {
+                      participantId: selectedParticipant.id,
+                      block: false,
+                    });
+                    setSelectedParticipantId(null);
                   }}
                   className="rounded-lg border border-danger-border bg-danger-bg py-1.5 text-xs font-semibold text-danger-ink hover:opacity-90"
                 >
@@ -943,13 +1082,11 @@ export function HostControlDashboard() {
                 </button>
                 <button
                   onClick={() => {
-                    emitHost((s) =>
-                      s.emit('host:remove_participant', {
-                        participantId: selectedParticipant.id,
-                        block: true,
-                      })
-                    );
-                    setSelectedParticipant(null);
+                    sendHostAction('remove_participant', {
+                      participantId: selectedParticipant.id,
+                      block: true,
+                    });
+                    setSelectedParticipantId(null);
                   }}
                   className="inline-flex items-center justify-center gap-1 rounded-lg bg-danger-solid py-1.5 text-xs font-bold text-white hover:bg-danger-solid-hover"
                 >

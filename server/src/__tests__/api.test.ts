@@ -1,21 +1,22 @@
+import 'dotenv/config';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
-import { COLLECTIONS, getDb } from '../lib/firebase.js';
+import { getSupabase } from '../lib/supabase.js';
 
 const app = createApp();
 
-describe('Phase 3 Core REST API', () => {
+describe('Core REST API (Supabase)', () => {
   let hostToken = '';
   let adminToken = '';
   let createdQuizId = '';
   let createdSessionId = '';
   let createdPin = '';
+  let createdUserId = '';
 
-  const testHostEmail = `test-host-${Date.now()}@quizpulse.dev`;
+  const testHostEmail = `Test-Host-${Date.now()}@QuizPulse.dev`;
 
   beforeAll(async () => {
-    // Login seeded admin
     const adminRes = await request(app)
       .post('/api/auth/login')
       .send({ email: 'admin@quizpulse.dev', password: 'admin123' });
@@ -24,16 +25,12 @@ describe('Phase 3 Core REST API', () => {
   });
 
   afterAll(async () => {
-    const db = getDb();
-    if (createdSessionId) {
-      await db.collection(COLLECTIONS.sessions).doc(createdSessionId).delete().catch(() => {});
-    }
+    const supabase = getSupabase();
     if (createdQuizId) {
-      await db.collection(COLLECTIONS.quizzes).doc(createdQuizId).delete().catch(() => {});
+      await supabase.from('quizzes').delete().eq('id', createdQuizId);
     }
-    const userSnap = await db.collection(COLLECTIONS.users).where('email', '==', testHostEmail).get();
-    for (const d of userSnap.docs) {
-      await d.ref.delete().catch(() => {});
+    if (createdUserId) {
+      await supabase.from('users').delete().eq('id', createdUserId);
     }
   });
 
@@ -41,9 +38,10 @@ describe('Phase 3 Core REST API', () => {
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
+    expect(res.body.backend).toBe('supabase');
   });
 
-  it('registers a new HOST and enforces RBAC on admin routes', async () => {
+  it('normalizes email case, registers a HOST, enforces RBAC, and revokes disabled users immediately', async () => {
     const reg = await request(app).post('/api/auth/register').send({
       email: testHostEmail,
       password: 'password123',
@@ -51,7 +49,17 @@ describe('Phase 3 Core REST API', () => {
     });
     expect(reg.status).toBe(201);
     expect(reg.body.user.role).toBe('HOST');
+    expect(reg.body.user.email).toBe(testHostEmail.toLowerCase());
     hostToken = reg.body.token;
+    createdUserId = reg.body.user.id;
+
+    // Duplicate email with different casing must be rejected
+    const dup = await request(app).post('/api/auth/register').send({
+      email: testHostEmail.toLowerCase(),
+      password: 'password123',
+      displayName: 'Dup Host',
+    });
+    expect(dup.status).toBe(409);
 
     // Host cannot access admin endpoints
     const forbidden = await request(app)
@@ -65,15 +73,48 @@ describe('Phase 3 Core REST API', () => {
       .set('Authorization', `Bearer ${adminToken}`);
     expect(allowed.status).toBe(200);
     expect(Array.isArray(allowed.body.users)).toBe(true);
+
+    // Disabling user immediately invalidates their existing JWT
+    const disableRes = await request(app)
+      .patch(`/api/admin/users/${createdUserId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: false });
+    expect(disableRes.status).toBe(200);
+
+    const blockedRes = await request(app)
+      .get('/api/quizzes')
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(blockedRes.status).toBe(401);
+
+    // Re-enable user for remaining tests
+    const enableRes = await request(app)
+      .patch(`/api/admin/users/${createdUserId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: true });
+    expect(enableRes.status).toBe(200);
   });
 
-  it('supports full Quiz and Question CRUD, duplicate, and reorder', async () => {
+  it('supports full Quiz and Question CRUD, validation, duplicate, and reorder', async () => {
     const createQuiz = await request(app)
       .post('/api/quizzes')
       .set('Authorization', `Bearer ${hostToken}`)
       .send({ title: 'API Test Quiz', category: 'Science & Tech' });
     expect(createQuiz.status).toBe(201);
     createdQuizId = createQuiz.body.quiz.id;
+
+    // Reject question with no correct option
+    const invalidQ = await request(app)
+      .post(`/api/quizzes/${createdQuizId}/questions`)
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        type: 'MCQ_SINGLE',
+        title: 'Invalid question?',
+        options: [
+          { orderIndex: 0, text: 'A', color: '#E21B3C', isCorrect: false },
+          { orderIndex: 1, text: 'B', color: '#1368CE', isCorrect: false },
+        ],
+      });
+    expect(invalidQ.status).toBe(400);
 
     const addQ1 = await request(app)
       .post(`/api/quizzes/${createdQuizId}/questions`)
@@ -130,5 +171,6 @@ describe('Phase 3 Core REST API', () => {
     expect(lookup.status).toBe(200);
     expect(lookup.body.session.quizTitle).toBe('API Test Quiz');
     expect(lookup.body.session.mode).toBe('TEAM');
+    expect(createdSessionId).toBeTruthy();
   });
 });

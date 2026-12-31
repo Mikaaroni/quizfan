@@ -1,13 +1,19 @@
 import { z } from 'zod';
 
+const normalizedEmail = z
+  .string()
+  .trim()
+  .email()
+  .transform((v) => v.toLowerCase());
+
 export const registerSchema = z.object({
-  email: z.string().email(),
+  email: normalizedEmail,
   password: z.string().min(6).max(100),
-  displayName: z.string().min(2).max(50),
+  displayName: z.string().trim().min(2).max(50),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email(),
+  email: normalizedEmail,
   password: z.string().min(1),
 });
 
@@ -25,27 +31,54 @@ export const mediaTypeSchema = z.enum(['NONE', 'IMAGE', 'VIDEO']);
 export const answerOptionInputSchema = z.object({
   id: z.string().optional(),
   orderIndex: z.number().int().min(0),
-  text: z.string().min(1).max(300),
+  text: z.string().trim().min(1, 'Option text cannot be empty').max(300),
   color: z.string().min(4).max(20),
   isCorrect: z.boolean(),
 });
 
-export const questionInputSchema = z.object({
-  type: questionTypeSchema,
-  title: z.string().min(1).max(500),
-  mediaUrl: z.string().max(1000).nullable().optional(),
-  mediaType: mediaTypeSchema.default('NONE'),
-  timeLimitSec: z.number().int().min(0).max(600).nullable().optional(),
-  points: z.number().int().min(0).max(10000).default(1000),
-  explanation: z.string().max(1000).nullable().optional(),
-  acceptedAnswers: z.array(z.string().min(1).max(200)).default([]),
-  options: z.array(answerOptionInputSchema).default([]),
-});
+export const questionInputSchema = z
+  .object({
+    type: questionTypeSchema,
+    title: z.string().trim().min(1, 'Question title is required').max(500),
+    mediaUrl: z.string().trim().max(1000).nullable().optional(),
+    mediaType: mediaTypeSchema.default('NONE'),
+    timeLimitSec: z.number().int().min(0).max(600).nullable().optional(),
+    points: z.number().int().min(0).max(10000).default(1000),
+    explanation: z.string().max(1000).nullable().optional(),
+    acceptedAnswers: z.array(z.string().trim().min(1).max(200)).default([]),
+    options: z.array(answerOptionInputSchema).default([]),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === 'SHORT_ANSWER') {
+      if (data.acceptedAnswers.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Short answer questions require at least one accepted answer',
+          path: ['acceptedAnswers'],
+        });
+      }
+    } else {
+      if (data.options.length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Choice questions require at least 2 options',
+          path: ['options'],
+        });
+      }
+      if (!data.options.some((o) => o.isCorrect)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Mark at least one answer option as correct',
+          path: ['options'],
+        });
+      }
+    }
+  });
 
 export const createQuizSchema = z.object({
-  title: z.string().min(1).max(150),
+  title: z.string().trim().min(1).max(150),
   description: z.string().max(1000).optional().default(''),
-  category: z.string().min(1).max(80).default('General Knowledge'),
+  category: z.string().trim().min(1).max(80).default('General Knowledge'),
   coverImageUrl: z.string().max(1000).nullable().optional(),
   isPublished: z.boolean().optional().default(true),
 });

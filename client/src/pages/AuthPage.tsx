@@ -135,27 +135,29 @@ export function AuthPage() {
             </button>
           </form>
 
-          <div className="mt-6 border-t border-line pt-5">
-            <p className="mb-3 text-center text-xs font-semibold text-ink-muted uppercase">
-              Quick Demo Access
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => quickLogin('host@quizpulse.dev', 'host123')}
-                className="rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-semibold text-ink transition hover:border-accent hover:bg-surface-hover"
-              >
-                Demo Host
-              </button>
-              <button
-                type="button"
-                onClick={() => quickLogin('admin@quizpulse.dev', 'admin123')}
-                className="rounded-xl border border-warning-border bg-warning-bg py-2.5 text-xs font-semibold text-warning-ink transition hover:opacity-90"
-              >
-                Demo Admin
-              </button>
+          {(import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true') && (
+            <div className="mt-6 border-t border-line pt-5">
+              <p className="mb-3 text-center text-xs font-semibold text-ink-muted uppercase">
+                Quick Demo Access
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => quickLogin('host@quizpulse.dev', 'host123')}
+                  className="rounded-xl border border-line-strong bg-surface-alt py-2.5 text-xs font-semibold text-ink transition hover:border-accent hover:bg-surface-hover"
+                >
+                  Demo Host
+                </button>
+                <button
+                  type="button"
+                  onClick={() => quickLogin('admin@quizpulse.dev', 'admin123')}
+                  className="rounded-xl border border-warning-border bg-warning-bg py-2.5 text-xs font-semibold text-warning-ink transition hover:opacity-90"
+                >
+                  Demo Admin
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

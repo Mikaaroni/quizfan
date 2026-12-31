@@ -1,25 +1,26 @@
 # QuizFun
 
-A private real-time multiplayer quiz platform for friends, university events, and gatherings.
+A private real-time multiplayer quiz platform for friends, university events, and gatherings—built for **100% serverless deployment on Vercel + Supabase**.
 
 ---
 
 ## Main Features
 
-- **Host-Authoritative Real-Time Engine**: Server-synced countdown timers (pause, resume, `+5/+10/+15s`, `-5s`, custom duration, disable), live answer distributions, and instant leaderboard updates via Socket.IO.
-- **4 Game Modes**: Classic, Team, Practice, and Host-Controlled sessions with 15+ configurable rules (speed scoring, randomized questions/options, late join, host approval queue, audio controls).
-- **6 Question Types**: Multiple Choice (Single), Multiple Select, True/False, Short Answer (with host override), Image-based, and Video-based questions.
+- **Host-Authoritative Real-Time Engine**: Server-synced countdown timers (pause, resume, `+5/+10/+15s`, `-5s`, custom duration, disable), live answer distributions, presence indicators, and instant leaderboard updates powered by **Supabase Realtime (Broadcast + Presence)** and **PostgreSQL**.
+- **4 Game Modes**: Classic, Team (with lobby team switching & host team reassignment), Practice, and Host-Controlled sessions with 15+ configurable rules (speed scoring, randomized questions/options, late join, host approval queue, leaderboard between questions, audio controls).
+- **6 Question Types**: Multiple Choice (Single), Multiple Select, True/False, Short Answer (with host override), Image-based, and Video-based questions with permanent **Supabase Storage** uploads.
 - **Full Light, Dark & System Themes**: Centralized CSS variable design tokens with zero-flash initialization, `localStorage` persistence, and live OS theme sync.
-- **Mobile & PWA Ready**: Responsive across smartphones (iOS & Android), tablets, laptops, and TVs with mobile navigation drawer, tabbed host controls, touch-friendly drag-and-drop question reordering, iOS safe-area support, and Add to Home Screen manifest.
-- **Moderation & Admin**: Participant approval queue, mute/disqualify/remove/block controls, score adjustments, and an Admin Dashboard for user and quiz moderation.
+- **Mobile & PWA Ready**: Responsive across smartphones, tablets, laptops, and TVs with mobile navigation drawer, tabbed host controls, touch-friendly drag-and-drop question reordering, iOS safe-area support, and Add to Home Screen manifest.
+- **Moderation & Admin**: Participant approval queue, mute/disqualify/remove/block controls, score adjustments, and an Admin Dashboard with immediate JWT revocation for disabled accounts.
 
 ---
 
 ## Technology Stack
 
-- **Monorepo**: npm workspaces (`shared`, `server`, `client`)
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS v4, Framer Motion, Lucide React, `@dnd-kit`, Socket.IO Client
-- **Backend**: Node.js, Express, Socket.IO, Firebase Admin SDK (Cloud Firestore), JWT (`jsonwebtoken`), `bcryptjs`, `multer`, `zod`
+- **Monorepo**: npm workspaces (`shared`, `server`, `client`) + Vercel Serverless entry (`api/index.mjs`)
+- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS v4, Framer Motion, Lucide React, `@dnd-kit`, `@supabase/supabase-js`
+- **Backend**: Express (running on Vercel Serverless Functions in production), `@supabase/supabase-js` (PostgreSQL, Storage, Realtime Broadcast API), JWT (`jsonwebtoken`), `bcryptjs`, `multer` (memory + magic-byte validation), `zod`
+- **Database & Infra**: Supabase (PostgreSQL 17, Storage `quiz-media` bucket, Realtime) + Vercel
 - **Testing**: Vitest & Supertest
 
 ---
@@ -29,6 +30,7 @@ A private real-time multiplayer quiz platform for friends, university events, an
 ### Prerequisites
 
 - Node.js 20+ and npm 10+
+- Supabase CLI (`supabase`) and Vercel CLI (`vercel`)
 
 ### 1. Install Dependencies
 
@@ -38,18 +40,17 @@ npm install
 
 ### 2. Configure Environment Variables
 
-Copy the example environment files and fill in your values:
+Copy the example environment files and fill in your Supabase credentials:
 
 ```bash
 cp server/.env.example server/.env
 cp client/.env.example client/.env
 ```
 
-See [Environment Variables](#environment-variables) below for details.
-
-### 3. Build Shared Types & Seed Firestore (Optional)
+### 3. Push Database Migrations & Seed Supabase
 
 ```bash
+supabase db push --remote
 npm run build --workspace=shared
 npm run db:seed
 ```
@@ -64,29 +65,22 @@ The seed script creates two demo accounts for local testing:
 npm run dev
 ```
 
-- **Frontend (Vite)**: `http://localhost:5173` (proxies `/api`, `/uploads`, and `/socket.io` to port `4000`)
-- **Backend (Express + Socket.IO)**: `http://localhost:4000`
+- **Frontend (Vite)**: `http://localhost:5173` (proxies `/api` to port `4000`)
+- **Backend (Express)**: `http://localhost:4000`
 
 ---
 
-## Environment Variables
+## Environment Variables (Vercel)
 
-### Server (`server/.env`)
+Set these in Vercel (Project Settings → Environment Variables, or via `vercel env add`):
 
-| Variable | Description | Example |
+| Variable | Scope | Description |
 |---|---|---|
-| `FIREBASE_PROJECT_ID` | Firebase Project ID (for Cloud Firestore) | `quizfan-12345` |
-| `FIREBASE_CLIENT_EMAIL` | Firebase Service Account client email | `firebase-adminsdk-...@...iam.gserviceaccount.com` |
-| `FIREBASE_PRIVATE_KEY` | Firebase Service Account private key | `"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"` |
-| `JWT_SECRET` | Secret key for signing JWT auth tokens | `your-long-random-secret` |
-| `PORT` | Port for Express + Socket.IO server | `4000` |
-| `CLIENT_ORIGIN` | Allowed frontend origin(s) for CORS (comma-separated) | `http://localhost:5173` |
-
-### Client (`client/.env`)
-
-| Variable | Description | Example |
-|---|---|---|
-| `VITE_API_URL` | Backend base URL in production (leave empty in dev to use Vite proxy) | `https://quizfan-api.onrender.com` |
+| `SUPABASE_URL` | Server | Supabase project URL (`https://<ref>.supabase.co`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server | Supabase service role key (used by `/api/*` only) |
+| `JWT_SECRET` | Server | Long random secret (min 16 chars) for signing auth/participant JWTs |
+| `VITE_SUPABASE_URL` | Client | Supabase project URL for browser Realtime |
+| `VITE_SUPABASE_ANON_KEY` | Client | Supabase public anon key for browser Realtime |
 
 ---
 
@@ -99,35 +93,14 @@ npm run typecheck
 # Build all workspaces (shared -> server -> client)
 npm run build
 
-# Run server API & real-time Socket.IO tests
+# Run server API & game engine tests
 npm test
 ```
 
 ---
 
-## Deployment Architecture
+## Deployment (Vercel Only)
 
-Because **QuizFun** uses a persistent **Express + Socket.IO** server for real-time multiplayer state, timers, and WebSockets, Vercel's serverless functions cannot reliably host the stateful Socket.IO backend.
-
-Instead, QuizFun uses a split deployment architecture:
-
-1. **Frontend on Vercel** (`vercel.json`):
-   - Framework Preset: `Vite`
-   - Build Command: `npm run build --workspace=shared && npm run build --workspace=client`
-   - Output Directory: `client/dist`
-   - Environment Variable: `VITE_API_URL=https://<your-backend-url>`
-   - SPA rewrites route all paths to `/index.html`.
-2. **Backend on Render (or Railway / Fly.io)** (`render.yaml`):
-   - Persistent Node.js web service running Express + Socket.IO + Cloud Firestore.
-   - Build Command: `npm install --include=dev && npm run build --workspace=shared && npm run build --workspace=server`
-   - Start Command: `npm run start --workspace=server`
-   - Health Check: `/api/health`
-   - Environment Variables: `JWT_SECRET`, `CLIENT_ORIGIN=https://<your-vercel-domain>`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`.
-
----
-
-## Links
-
-- **GitHub Repository**: `https://github.com/<your-username>/quizfan` *(pending push)*
-- **Production Frontend (Vercel)**: `https://quizfan.vercel.app` *(pending deployment)*
-- **Production Backend (Render)**: `https://<your-backend-url>` *(pending deployment)*
+Everything deploys as a single Vercel project ([vercel.json](file:///C:/Users/ASUS/Documents/External%20Project/quizfan/vercel.json)):
+- **Static Frontend**: Built to `client/dist` via Vite.
+- **Serverless Backend API**: `/api/*` rewrites to [api/index.mjs](file:///C:/Users/ASUS/Documents/External%20Project/quizfan/api/index.mjs), which runs the Express app backed by Supabase Postgres, Storage, and Realtime.

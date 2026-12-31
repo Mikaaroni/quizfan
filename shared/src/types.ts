@@ -159,6 +159,7 @@ export interface TimerStateDTO {
   durationMs: number;
   remainingMs: number;
   endsAt: number | null;
+  countdownEndsAt?: number | null;
   serverNow: number;
 }
 

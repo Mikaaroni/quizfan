@@ -1,10 +1,7 @@
 const TOKEN_KEY = 'quizpulse_auth_token';
 
-const DEFAULT_PRODUCTION_API_URL = 'https://quizfan-api.onrender.com';
-
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || (import.meta.env.PROD ? DEFAULT_PRODUCTION_API_URL : '')
-).replace(/\/+$/, '');
+// Empty by default so Vercel & local Vite proxy use same-origin `/api/*` routes
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 export function resolveMediaUrl(url?: string | null): string | undefined {
   if (!url) return undefined;
@@ -28,9 +25,33 @@ export async function apiFetch<T = unknown>(
 ): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers(options.headers);
-  if (token) {
+  if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
+  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const targetUrl = path.startsWith('/') ? `${API_BASE_URL}${path}` : path;
+  const res = await fetch(targetUrl, {
+    ...options,
+    headers,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export async function apiFetchParticipant<T = unknown>(
+  path: string,
+  participantToken: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.set('X-Participant-Token', participantToken);
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
